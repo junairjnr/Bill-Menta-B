@@ -8,7 +8,7 @@ import "../../masters/uom/uom.model.js";
 import "../../warehouse/warehouse.model.js";
 
 const parseIncludeZero = (value) => value === true || value === "true";
-const DEFAULT_GST_PERCENT = 18;
+
 
 export const stockReport = asyncHandler(async (req, res) => {
   const {
@@ -23,6 +23,7 @@ export const stockReport = asyncHandler(async (req, res) => {
 
   const filter = {
     companyId: req.companyId,
+    branchId: req.branchId,
     financialYearId: req.fyId,
   };
 
@@ -80,7 +81,7 @@ export const stockReport = asyncHandler(async (req, res) => {
   data = data.map((row) => {
     const rate = row.avgCost ?? 0;
     const stockValue = Number((row.qty * rate).toFixed(2));
-    const taxPercent = Number(row.itemId?.taxPercent) || DEFAULT_GST_PERCENT;
+    const taxPercent = Number(row.itemId?.taxPercent) || 0;
     const sgst = Number(((stockValue * taxPercent) / 200).toFixed(2));
     const cgst = Number(((stockValue * taxPercent) / 200).toFixed(2));
     const totalValue = Number((stockValue + sgst + cgst).toFixed(2));

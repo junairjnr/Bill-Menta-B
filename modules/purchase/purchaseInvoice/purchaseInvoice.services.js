@@ -1,3 +1,5 @@
+import Branch from "../../branch/branch.model.js";
+import { calculateLineGst, stateCodeFromGstin } from "../../../utils/gstTax.js";
 import PurchaseInvoice from "./purchaseInvoice.model.js";
 import Customer        from "../../masters/customer/customer.model.js";
 import Item            from "../../masters/item/item.model.js";
@@ -35,7 +37,7 @@ export const createPurchaseInvoice = async ({
   warehouseId,
   vendorId,
   vendorInvoiceNo,
-  purchaseDate,
+  purchaseDate, dueDate,
   items,
   notes,
   attachments,
@@ -83,7 +85,10 @@ export const createPurchaseInvoice = async ({
     const invoiceNo = await getNextPurchaseInvoiceNo(companyId, financialYearId);
 
     // 5. Calculate amounts
-    let netAmount = 0, totalSGST = 0, totalCGST = 0;
+    const branch = await Branch.findOne({ _id: branchId, companyId }).select("gstin address");
+    const supplierStateCode = vendor.address?.stateCode || stateCodeFromGstin(vendor.gstin);
+    const placeOfSupplyStateCode = branch?.address?.stateCode || stateCodeFromGstin(branch?.gstin);
+    let netAmount = 0, totalIGST = 0, totalSGST = 0, totalCGST = 0;
 
     const processedItems = items.map((row, index) => {
       const dbItem      = dbItems.find((d) => String(d._id) === String(row.itemId));
@@ -92,16 +97,11 @@ export const createPurchaseInvoice = async ({
       const discountAmt  = Number((grossAmt * discount / 100).toFixed(2));
       const taxableValue = Number((grossAmt - discountAmt).toFixed(2));
       const taxPercent = resolvePurchaseItemTaxPercent(row, dbItem);
-      const sgst =
-        taxPercent > 0
-          ? Number((taxableValue * taxPercent / 200).toFixed(2))
-          : 0;
-      const cgst =
-        taxPercent > 0
-          ? Number((taxableValue * taxPercent / 200).toFixed(2))
-          : 0;
-      const total        = Number((taxableValue + sgst + cgst).toFixed(2));
-
+      const { sgst, cgst, igst } = calculateLineGst({
+        taxableValue, taxPercent, supplierStateCode, placeOfSupplyStateCode,
+      });
+      const total = Number((taxableValue + sgst + cgst + igst).toFixed(2));
+      totalIGST += igst;
       netAmount  += taxableValue;
       totalSGST  += sgst;
       totalCGST  += cgst;
@@ -109,7 +109,7 @@ export const createPurchaseInvoice = async ({
       return {
         slNo: index + 1,
         itemId: row.itemId,
-        hsn:   row.hsn || dbItem.hsn || "",
+        hsn:   row.hsn || dbItem.hsnCode || dbItem.hsn || "",
         uomId: dbItem.uomId._id,
         rate:  row.rate,
         qty:   row.qty,
@@ -117,13 +117,13 @@ export const createPurchaseInvoice = async ({
         discountAmt,
         taxableValue,
         taxPercent,
-        sgst,
+        sgst, igst,
         cgst,
         total,
       };
     });
 
-    const totalTax   = Number((totalSGST + totalCGST).toFixed(2));
+    const totalTax   = Number((totalSGST + totalCGST + totalIGST).toFixed(2));
     const total      = Number((netAmount + totalTax).toFixed(2));
     const billTotal  = Math.round(total);
     const roundOff   = Number((billTotal - total).toFixed(2));
@@ -153,7 +153,7 @@ export const createPurchaseInvoice = async ({
 
     const payment = resolveInvoicePaymentFromInput({
       grandTotal,
-      receivedInput,
+      receivedInput: payments.reduce((sum, p) => sum + Number(p.amount), 0) || receivedInput,
       saleMode: "credit",
       autoFullPayment: false,
     });
@@ -173,10 +173,11 @@ export const createPurchaseInvoice = async ({
     const [invoice] = await PurchaseInvoice.create([{
       companyId, branchId, financialYearId, warehouseId,
       invoiceNo, vendorInvoiceNo,
-      purchaseDate: new Date(purchaseDate),
+      purchaseDate: new Date(purchaseDate), dueDate: dueDate || undefined, createdBy: userId,
       vendorId, vendorSnapshot,
       items: processedItems,
       netAmount: Number(netAmount.toFixed(2)),
+      totalIGST: Number(totalIGST.toFixed(2)),
       totalSGST: Number(totalSGST.toFixed(2)),
       totalCGST: Number(totalCGST.toFixed(2)),
       totalTax, total, roundOff, billTotal,
@@ -198,7 +199,7 @@ export const createPurchaseInvoice = async ({
         uomId:         row.uomId,
         movementType:  "purchase_in",
         qty:           row.qty,
-        rate:          row.rate,
+        rate:          row.taxableValue / row.qty,
         referenceType: "PurchaseInvoice",
         referenceId:   invoice._id,
         referenceNo:   invoiceNo,
@@ -226,7 +227,7 @@ export const getAllPurchaseInvoices = async ({
     PurchaseInvoice.find(filter)
       .populate("vendorId",    "name phone")
       .populate("warehouseId", "name code")
-      .select("invoiceNo vendorInvoiceNo purchaseDate vendorId vendorSnapshot warehouseId grandTotal status createdAt")
+      .select("invoiceNo vendorInvoiceNo purchaseDate vendorId vendorSnapshot warehouseId grandTotal dueDate paidAmount balanceAmount paymentStatus status cancellation createdAt")
       .sort({ purchaseDate: -1 })
       .skip(skip).limit(limit).lean(),
     PurchaseInvoice.countDocuments(filter),
@@ -235,8 +236,8 @@ export const getAllPurchaseInvoices = async ({
   return { data, total, page: Number(page), totalPages: Math.ceil(total / limit), hasNext: page < Math.ceil(total / limit) };
 };
 
-export const getOnePurchaseInvoice = async (companyId, invoiceId) => {
-  const invoice = await PurchaseInvoice.findOne({ _id: invoiceId, companyId })
+export const getOnePurchaseInvoice = async (companyId, invoiceId, branchId, financialYearId) => {
+  const invoice = await PurchaseInvoice.findOne({ _id: invoiceId, companyId, branchId, financialYearId })
     .populate("vendorId",     "name phone gstin address")
     .populate("warehouseId",  "name code")
     .populate("items.itemId", "name code hsn")

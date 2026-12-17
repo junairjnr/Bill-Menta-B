@@ -96,6 +96,7 @@ import exportRoutes from "./modules/export/export.routes.js";
 import documentNumberRoutes from "./modules/documentNumber/documentNumber.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
 import * as rpCtrl from "./modules/receipt-payment/receiptPayment.controller.js";
+import { permit } from "./middlewares/access.js";
 import protect from "./middlewares/authHandler.js";
 import fyScope from "./middlewares/fyScope.js";
 import { apiRateLimiter } from "./middlewares/rateLimiter.js";
@@ -124,7 +125,7 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "x-fy-id"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-fy-id", "Idempotency-Key"],
   })
 );
 
@@ -167,8 +168,8 @@ app.use("/api/export", exportRoutes);
 app.use("/api/document-numbers", documentNumberRoutes);
 app.use("/api/uploads", uploadRoutes);
 
-app.get("/api/customers/:id/outstanding", protect, fyScope, rpCtrl.customerOutstanding);
-app.get("/api/vendors/:id/outstanding", protect, fyScope, rpCtrl.vendorOutstanding);
+app.get("/api/customers/:id/outstanding", protect, fyScope, permit("receipt.voucher"), rpCtrl.customerOutstanding);
+app.get("/api/vendors/:id/outstanding", protect, fyScope, permit("payment.voucher"), rpCtrl.vendorOutstanding);
 
 // ── 6. Error handler — must be last ───────────────────────────
 app.use(errorHandler);

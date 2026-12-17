@@ -21,7 +21,7 @@ const buildUniqueSlug = async (companyId, name, excludeId = null) => {
     const filter = { companyId, slug };
     if (excludeId) filter._id = { $ne: excludeId };
     const exists = await CustomRole.findOne(filter).select("_id");
-    if (!exists && !MANAGED_ROLES.includes(slug)) break;
+    if (!exists && slug !== "super_admin" && !MANAGED_ROLES.includes(slug)) break;
     slug = `${base}_${suffix++}`;
   }
 
@@ -103,7 +103,7 @@ export const updateCustomRole = async (companyId, roleId, payload) => {
   if (name !== undefined) {
     if (!name.trim()) throw new ApiError(400, "Role name is required");
     role.name = name.trim();
-    role.slug = await buildUniqueSlug(companyId, name, role._id);
+    // Keep the slug stable because existing users reference it.
   }
 
   if (description !== undefined) role.description = description.trim();

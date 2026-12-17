@@ -50,7 +50,7 @@ export const salesReport = asyncHandler(async (req, res) => {
       .populate("warehouseId", "name code")
       .populate("priceLevelId", "name taxPercent")
       .select(
-        "invoiceNo invoiceDate salesType customerId customerSnapshot warehouseId priceLevelSnapshot items netAmount totalSGST totalCGST totalTax grandTotal status"
+        "invoiceNo invoiceDate salesType customerId customerSnapshot warehouseId priceLevelSnapshot items netAmount totalSGST totalCGST totalIGST totalTax grandTotal status"
       )
       .sort({ invoiceDate: -1 })
       .skip(skip)
@@ -62,7 +62,7 @@ export const salesReport = asyncHandler(async (req, res) => {
   const data = rawData.map(withSalesInvoiceTaxTotals);
 
   const allData = await SalesInvoice.find(filter)
-    .select("items netAmount totalSGST totalCGST totalTax grandTotal salesType")
+    .select("items netAmount totalSGST totalCGST totalIGST totalTax grandTotal salesType")
     .lean();
 
   const summary = allData.reduce(
@@ -71,6 +71,7 @@ export const salesReport = asyncHandler(async (req, res) => {
       acc.totalNetAmount += row.netAmount ?? 0;
       acc.totalSGST += tax.totalSGST;
       acc.totalCGST += tax.totalCGST;
+      acc.totalIGST += tax.totalIGST;
       acc.totalTax += tax.totalTax;
       acc.grandTotal += row.grandTotal ?? 0;
       if (row.salesType === "retail") acc.retailCount += 1;
@@ -81,6 +82,7 @@ export const salesReport = asyncHandler(async (req, res) => {
       totalNetAmount: 0,
       totalSGST: 0,
       totalCGST: 0,
+      totalIGST: 0,
       totalTax: 0,
       grandTotal: 0,
       retailCount: 0,
@@ -92,6 +94,7 @@ export const salesReport = asyncHandler(async (req, res) => {
   summary.totalNetAmount = Number(summary.totalNetAmount.toFixed(2));
   summary.totalSGST = Number(summary.totalSGST.toFixed(2));
   summary.totalCGST = Number(summary.totalCGST.toFixed(2));
+  summary.totalIGST = Number(summary.totalIGST.toFixed(2));
   summary.totalTax = Number(summary.totalTax.toFixed(2));
   summary.grandTotal = Number(summary.grandTotal.toFixed(2));
 

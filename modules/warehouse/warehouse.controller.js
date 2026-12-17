@@ -1,7 +1,23 @@
+import Warehouse from "./warehouse.model.js";
+import Branch from "../branch/branch.model.js";
+import ApiError from "../../utils/ApiError.js";
 import asyncHandler from "../../utils/asyncHandler.js";
 import ApiResponse from "../../utils/ApiResponse.js";
 import * as warehouseService from "./warehouse.service.js";
 import { getWarehouseStock, getStockLedger } from "../stock/stock.services.js";
+
+export const checkBranch = asyncHandler(async (req, res, next) => {
+  const branchId = req.body?.branchId || req.query.branchId || req.branchId;
+  if (String(branchId) !== String(req.branchId) && (!req.permissions.isSuperAdmin ||
+      !await Branch.exists({ _id: branchId, companyId: req.companyId, isActive: true }))) {
+    throw new ApiError(403, "Branch unavailable");
+  }
+  if (req.params.id && !await Warehouse.exists({
+    _id: req.params.id, companyId: req.companyId,
+    ...(!req.permissions.isSuperAdmin ? { branchId: req.branchId } : {}),
+  })) throw new ApiError(404, "Warehouse not found");
+  next();
+});
 
 const getAll = asyncHandler(async (req, res) => {
   const { branchId, ...rest } = req.query;
@@ -53,6 +69,7 @@ const getStock = asyncHandler(async (req, res) => {
     warehouseId: req.params.id,
     financialYearId: req.fyId,
   });
+  if (!req.permissions["reports.stock.view"]) data.forEach(row => { delete row.avgCost; });
   res.json(new ApiResponse(200, data));
 });
 

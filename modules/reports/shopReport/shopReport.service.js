@@ -30,6 +30,7 @@ const includeVendorSide = (partyType) => !partyType || partyType === "vendor";
 
 const fetchCustomerEntries = async ({
   companyId,
+  branchId,
   financialYearId,
   partyId,
   dateFilter,
@@ -40,6 +41,7 @@ const fetchCustomerEntries = async ({
 
   const base = {
     companyId,
+    branchId,
     financialYearId,
     isActive: { $ne: false },
   };
@@ -48,6 +50,7 @@ const fetchCustomerEntries = async ({
 
   const receiptFilter = {
     companyId,
+    branchId,
     financialYearId,
     voucherType: "receipt",
     status: { $ne: "cancelled" },
@@ -121,6 +124,7 @@ const fetchCustomerEntries = async ({
 
 const fetchVendorEntries = async ({
   companyId,
+  branchId,
   financialYearId,
   partyId,
   dateFilter,
@@ -130,6 +134,7 @@ const fetchVendorEntries = async ({
 
   const base = {
     companyId,
+    branchId,
     financialYearId,
     isActive: { $ne: false },
   };
@@ -146,6 +151,7 @@ const fetchVendorEntries = async ({
       applyDate(
         {
           companyId,
+          branchId,
           financialYearId,
           voucherType: "payment",
           status: { $ne: "cancelled" },
@@ -202,6 +208,7 @@ const entryKey = (entry) => `${entry.type}-${entry._id}`;
 
 export const getShopReport = async ({
   companyId,
+  branchId,
   financialYearId,
   partyType,
   partyId,
@@ -218,6 +225,7 @@ export const getShopReport = async ({
   const [customerEntries, vendorEntries] = await Promise.all([
     fetchCustomerEntries({
       companyId,
+      branchId,
       financialYearId,
       partyId,
       dateFilter,
@@ -226,6 +234,7 @@ export const getShopReport = async ({
     }),
     fetchVendorEntries({
       companyId,
+      branchId,
       financialYearId,
       partyId,
       dateFilter,

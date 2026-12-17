@@ -12,8 +12,8 @@ const customRoleSchema = new mongoose.Schema(
     description: { type: String, trim: true, default: "" },
     basedOn: { type: String, trim: true },
     permissions: {
-      type: Map,
-      of: Boolean,
+      // Permission names are dotted. Mongoose Map rejects these keys.
+      type: mongoose.Schema.Types.Mixed,
       default: {},
     },
     isActive: { type: Boolean, default: true },

@@ -56,25 +56,32 @@ export const createExpense = async (ctx, body) => {
 };
 
 export const updateExpense = async (ctx, id, body) => {
-  const doc = await Expense.findOne({
-    _id: id,
-    ...baseFilter(ctx),
+  return withTransaction(async session => {
+    const doc = await Expense.findOne({
+      _id: id,
+      ...baseFilter(ctx),
+    }).session(session);
+
+    if (!doc) throw new ApiError(404, "Expense not found");
+
+    await reverseDocumentJournal({
+      ...ctx, referenceType: "Expense", referenceId: doc._id, entryDate: doc.date,
+    }, session);
+
+    if (body.date !== undefined) doc.date = body.date;
+    if (body.category !== undefined) doc.category = body.category;
+    if (body.title !== undefined) doc.title = body.title;
+    if (body.amount !== undefined) doc.amount = Number(body.amount);
+    if (body.paymentMode !== undefined) doc.paymentMode = body.paymentMode;
+    if (body.bankAccountId !== undefined) doc.bankAccountId = body.bankAccountId || undefined;
+    if (body.referenceNo !== undefined) doc.referenceNo = body.referenceNo;
+    if (body.notes !== undefined) doc.notes = body.notes;
+    doc.updatedBy = ctx.userId;
+
+    await doc.save({ session });
+    await postExpense({ ...ctx, expense: doc }, session);
+    return doc;
   });
-
-  if (!doc) throw new ApiError(404, "Expense not found");
-
-  if (body.date !== undefined) doc.date = body.date;
-  if (body.category !== undefined) doc.category = body.category;
-  if (body.title !== undefined) doc.title = body.title;
-  if (body.amount !== undefined) doc.amount = Number(body.amount);
-  if (body.paymentMode !== undefined) doc.paymentMode = body.paymentMode;
-  if (body.bankAccountId !== undefined) doc.bankAccountId = body.bankAccountId || undefined;
-  if (body.referenceNo !== undefined) doc.referenceNo = body.referenceNo;
-  if (body.notes !== undefined) doc.notes = body.notes;
-  doc.updatedBy = ctx.userId;
-
-  await doc.save();
-  return doc;
 };
 
 export const deleteExpense = async (ctx, id) => {
@@ -93,7 +100,7 @@ export const deleteExpense = async (ctx, id) => {
         financialYearId: ctx.financialYearId,
         referenceType: "Expense",
         referenceId: doc._id,
-        entryDate: new Date(),
+        entryDate: doc.date,
         userId: ctx.userId,
       },
       session
@@ -111,6 +118,7 @@ export const getExpense = async (ctx, id) => {
   const doc = await Expense.findOne({
     _id: id,
     companyId: ctx.companyId,
+    branchId: ctx.branchId,
     financialYearId: ctx.financialYearId,
     isActive: { $ne: false },
   }).lean();

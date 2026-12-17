@@ -1,3 +1,4 @@
+import { permit } from "../../middlewares/access.js";
 import express from "express";
 import ctrl from "./accounting.controller.js";
 import protect from "../../middlewares/authHandler.js";
@@ -7,24 +8,24 @@ const router = express.Router();
 
 router.use(protect);
 
-router.get("/chart-of-accounts", fyScope, ctrl.listAccounts);
-router.post("/chart-of-accounts", fyScope, ctrl.createAccount);
-router.post("/chart-of-accounts/seed", fyScope, ctrl.seedCOA);
-router.put("/chart-of-accounts/:id", fyScope, ctrl.updateAccount);
+router.get("/chart-of-accounts", permit("accounting.chartOfAccounts"), fyScope, ctrl.listAccounts);
+router.post("/chart-of-accounts", permit("accounting.chartOfAccounts"), fyScope, ctrl.createAccount);
+router.post("/chart-of-accounts/seed", permit("accounting.chartOfAccounts"), fyScope, ctrl.seedCOA);
+router.put("/chart-of-accounts/:id", permit("accounting.chartOfAccounts"), fyScope, ctrl.updateAccount);
 
-router.get("/journals", fyScope, ctrl.listJournals);
-router.post("/journals", fyScope, blockIfClosed, ctrl.createJournal);
-router.get("/journals/:id", fyScope, ctrl.getJournal);
-router.post("/journals/:id/reverse", fyScope, blockIfClosed, ctrl.reverseJournal);
+router.get("/journals", permit("accounting.entries"), fyScope, ctrl.listJournals);
+router.post("/journals", permit("accounting.manualJournal"), fyScope, blockIfClosed, ctrl.createJournal);
+router.get("/journals/:id", permit("accounting.entries"), fyScope, ctrl.getJournal);
+router.post("/journals/:id/reverse", permit("accounting.manualJournal", "edit"), fyScope, blockIfClosed, ctrl.reverseJournal);
 
-router.get("/reports/trial-balance", fyScope, ctrl.trialBalance);
-router.get("/reports/profit-loss", fyScope, ctrl.profitAndLoss);
-router.get("/reports/balance-sheet", fyScope, ctrl.balanceSheet);
-router.get("/reports/sub-ledger", fyScope, ctrl.subLedger);
-router.get("/reports/customer-balances", fyScope, ctrl.customerBalances);
-router.get("/reports/vendor-balances", fyScope, ctrl.vendorBalances);
-router.get("/reports/general-ledger/:accountCode", fyScope, ctrl.generalLedger);
-router.get("/customers/:id/balance", fyScope, ctrl.customerBalance);
-router.get("/vendors/:id/balance", fyScope, ctrl.vendorBalance);
+router.get("/reports/trial-balance", permit("accounting.trialBalance"), fyScope, ctrl.trialBalance);
+router.get("/reports/profit-loss", permit("accounting.profitLoss"), fyScope, ctrl.profitAndLoss);
+router.get("/reports/balance-sheet", permit("accounting.balanceSheet"), fyScope, ctrl.balanceSheet);
+router.get("/reports/sub-ledger", permit("accounting.subLedgers"), fyScope, ctrl.subLedger);
+router.get("/reports/customer-balances", permit("accounting.customerBalance"), fyScope, ctrl.customerBalances);
+router.get("/reports/vendor-balances", permit("accounting.customerBalance"), fyScope, ctrl.vendorBalances);
+router.get("/reports/general-ledger/:accountCode", permit("accounting.entries"), fyScope, ctrl.generalLedger);
+router.get("/customers/:id/balance", permit("accounting.customerBalance"), fyScope, ctrl.customerBalance);
+router.get("/vendors/:id/balance", permit("accounting.customerBalance"), fyScope, ctrl.vendorBalance);
 
 export default router;

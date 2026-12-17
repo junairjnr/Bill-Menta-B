@@ -298,8 +298,8 @@ export const getAllQuotations = async ({
   };
 };
 
-export const getOneQuotation = async (companyId, quotationId) => {
-  const quotation = await Quotation.findOne({ _id: quotationId, companyId })
+export const getOneQuotation = async (companyId, quotationId, branchId, financialYearId) => {
+  const quotation = await Quotation.findOne({ _id: quotationId, companyId, branchId, financialYearId })
     .populate("customerId", "name phone gstin address")
     .populate("warehouseId", "name code")
     .populate("priceLevelId", "name taxPercent")
@@ -315,6 +315,7 @@ export const getOneQuotation = async (companyId, quotationId) => {
 };
 
 export const markQuotationConverted = async ({
+  branchId, financialYearId,
   companyId,
   quotationId,
   salesInvoiceId,
@@ -325,7 +326,7 @@ export const markQuotationConverted = async ({
 
   const quotation = await Quotation.findOne({
     _id: quotationId,
-    companyId,
+    companyId, branchId, financialYearId,
     isActive: true,
   });
   if (!quotation) throw new ApiError(404, "Quotation not found");
@@ -336,6 +337,9 @@ export const markQuotationConverted = async ({
     throw new ApiError(400, "Cancelled quotation cannot be converted");
   }
 
+  const { default: SalesInvoice } = await import("../salesInvoice/salesInvoice.model.js");
+  if (!await SalesInvoice.exists({ _id: salesInvoiceId, companyId, branchId, financialYearId,
+    customerId: quotation.customerId, status: "confirmed" })) throw new ApiError(404, "Matching invoice not found");
   quotation.status = "converted";
   quotation.convertedToInvoiceId = salesInvoiceId;
   quotation.convertedAt = new Date();

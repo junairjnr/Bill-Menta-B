@@ -122,7 +122,8 @@ export const resolveInvoicePaymentFromInput = ({
     received = grand;
   }
 
-  const paidAmount = received > grand ? grand : received;
+  if (received > grand) throw new ApiError(400, "Payment exceeds invoice total");
+  const paidAmount = received;
   const balanceAmount = round2(grand - paidAmount);
 
   return {

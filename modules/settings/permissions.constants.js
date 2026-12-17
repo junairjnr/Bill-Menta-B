@@ -55,7 +55,7 @@ export const ROLE_META = {
   },
 };
 
-export const PERMISSION_ACTIONS = ["view", "add", "edit", "delete"];
+export const PERMISSION_ACTIONS = ["view", "add", "edit", "delete", "export", "print", "approve"];
 
 export const PERMISSION_SECTIONS = [
   {
@@ -73,6 +73,7 @@ export const PERMISSION_SECTIONS = [
       { key: "master.taxMaster", label: "Tax Master" },
       { key: "master.branch", label: "Branch" },
       { key: "master.financialYear", label: "Financial Year" },
+      { key: "stock.transfer", label: "Stock Transfers" },
       { key: "master.warehouse", label: "Warehouse" },
       { key: "master.bank", label: "Bank Account" },
     ],
@@ -170,7 +171,7 @@ const buildPermissionsFromViewMap = (viewMap = {}, { viewOnly = false } = {}) =>
       const enabled = Boolean(viewMap[resourceKey]);
       return PERMISSION_ACTIONS.map((action) => [
         actionKey(resourceKey, action),
-        viewOnly ? action === "view" && enabled : enabled,
+        viewOnly ? action === "view" && enabled : enabled && (action !== "approve" || viewMap["settings.permissions"] === true),
       ]);
     })
   );
@@ -191,6 +192,7 @@ const DEFAULT_ROLE_VIEW_ACCESS = {
     "master.branch": true,
     "master.financialYear": true,
     "master.warehouse": true,
+    "stock.transfer": true,
     "master.bank": true,
     "sales.invoice": true,
     "sales.quotation": true,
@@ -359,6 +361,7 @@ const DEFAULT_ROLE_VIEW_ACCESS = {
     "master.branch": false,
     "master.financialYear": false,
     "master.warehouse": true,
+    "stock.transfer": true,
     "master.bank": false,
     "sales.invoice": false,
     "sales.quotation": false,
@@ -401,6 +404,7 @@ const DEFAULT_ROLE_VIEW_ACCESS = {
     "master.branch": true,
     "master.financialYear": false,
     "master.warehouse": true,
+    "stock.transfer": true,
     "master.bank": false,
     "sales.invoice": true,
     "sales.quotation": true,
@@ -441,6 +445,7 @@ const DEFAULT_ROLE_VIEW_ACCESS = {
     "master.priceLevel": true,
     "master.taxMaster": true,
     "master.warehouse": true,
+    "stock.transfer": true,
     "master.bank": false,
     "master.branch": false,
     "master.financialYear": false,

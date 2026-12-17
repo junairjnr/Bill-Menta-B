@@ -4,7 +4,6 @@ import ApiError from "../../utils/ApiError.js";
 import companyService from "./company.service.js";
 
 const assertOwnCompany = (req, companyId) => {
-  if (req.user?.role === "super_admin") return;
   if (String(companyId) !== String(req.companyId)) {
     throw new ApiError(403, "Forbidden - cannot access another company");
   }
@@ -17,7 +16,7 @@ const getCompanyDetails = asyncHandler(async (req, res) => {
 });
 
 const getAllCompanies = asyncHandler(async (req, res) => {
-  const data = await companyService.getAllCompanies();
+  const data = [await companyService.getCompanyDetails(req.companyId)];
   res.json(new ApiResponse(200, data));
 });
 

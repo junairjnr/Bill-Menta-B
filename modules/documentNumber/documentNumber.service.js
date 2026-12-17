@@ -27,10 +27,8 @@ const voucherPrefix = (voucherType) => (voucherType === "receipt" ? "RCPT" : "PA
 
 /** Sales: BM/WH/2026-27/01 or BM/RT/2026-27/01 */
 export const getNextSalesInvoiceNo = async (companyId, financialYearId, salesType) => {
-  const [fy, company] = await Promise.all([
-    FinancialYear.findById(financialYearId),
-    Company.findById(companyId).select("code name"),
-  ]);
+  const fy = await FinancialYear.findById(financialYearId);
+  const company = await Company.findById(companyId).select("code name");
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (!company) throw new ApiError(404, "Company not found");
 
@@ -64,10 +62,8 @@ export const getNextSalesInvoiceNo = async (companyId, financialYearId, salesTyp
 
 /** Purchase: BM/PI/2026-27/01 */
 export const getNextPurchaseInvoiceNo = async (companyId, financialYearId) => {
-  const [fy, company] = await Promise.all([
-    FinancialYear.findById(financialYearId),
-    Company.findById(companyId).select("code name"),
-  ]);
+  const fy = await FinancialYear.findById(financialYearId);
+  const company = await Company.findById(companyId).select("code name");
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (!company) throw new ApiError(404, "Company not found");
 
@@ -99,10 +95,8 @@ export const getNextPurchaseInvoiceNo = async (companyId, financialYearId) => {
 
 /** Quotation: BM/QT-RT/2026-27/01 or BM/QT-WH/2026-27/01 */
 export const getNextQuotationNo = async (companyId, financialYearId, salesType) => {
-  const [fy, company] = await Promise.all([
-    FinancialYear.findById(financialYearId),
-    Company.findById(companyId).select("code name"),
-  ]);
+  const fy = await FinancialYear.findById(financialYearId);
+  const company = await Company.findById(companyId).select("code name");
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (!company) throw new ApiError(404, "Company not found");
 
@@ -136,10 +130,8 @@ export const getNextQuotationNo = async (companyId, financialYearId, salesType) 
 
 /** Sales return: BM/SR-WH/2026-27/01 */
 export const getNextSalesReturnNo = async (companyId, financialYearId, salesType) => {
-  const [fy, company] = await Promise.all([
-    FinancialYear.findById(financialYearId),
-    Company.findById(companyId).select("code name"),
-  ]);
+  const fy = await FinancialYear.findById(financialYearId);
+  const company = await Company.findById(companyId).select("code name");
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (!company) throw new ApiError(404, "Company not found");
 
@@ -170,10 +162,8 @@ export const getNextSalesReturnNo = async (companyId, financialYearId, salesType
 
 /** Purchase return: BM/PR/2026-27/01 */
 export const getNextPurchaseReturnNo = async (companyId, financialYearId) => {
-  const [fy, company] = await Promise.all([
-    FinancialYear.findById(financialYearId),
-    Company.findById(companyId).select("code name"),
-  ]);
+  const fy = await FinancialYear.findById(financialYearId);
+  const company = await Company.findById(companyId).select("code name");
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (!company) throw new ApiError(404, "Company not found");
 

@@ -19,6 +19,7 @@ const purchaseItemSchema = new mongoose.Schema(
     discountAmt: { type: Number, default: 0 },
     taxableValue: { type: Number, required: true, min: 0 },
     taxPercent: { type: Number, default: 0 },
+    igst: { type: Number, default: 0 },
     sgst: { type: Number, default: 0 },
     cgst: { type: Number, default: 0 },
     total: { type: Number, required: true }, // taxableValue + sgst + cgst
@@ -76,6 +77,7 @@ const purchaseInvoiceSchema = new mongoose.Schema(
 
     // ── Totals ──────────────────────────────────────────────
     netAmount: { type: Number, default: 0 }, // sum of taxableValues
+    totalIGST: { type: Number, default: 0 },
     totalSGST: { type: Number, default: 0 },
     totalCGST: { type: Number, default: 0 },
     totalTax: { type: Number, default: 0 }, // sgst + cgst
@@ -86,6 +88,20 @@ const purchaseInvoiceSchema = new mongoose.Schema(
     cashDiscountAmt: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },
 
+    cancellation: {
+      type: new mongoose.Schema({
+        reason: { type: String, required: true, maxlength: 500 },
+        requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        requestedAt: { type: Date, default: Date.now },
+        status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+        reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        reviewedAt: Date,
+        comment: { type: String, maxlength: 500 },
+      }),
+      default: undefined,
+    },
+    dueDate: Date,
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     returnedAmount: { type: Number, default: 0 },
 
     paidAmount: { type: Number, default: 0 },
@@ -129,7 +145,7 @@ purchaseInvoiceSchema.index(
   {
     unique: true,
     partialFilterExpression: {
-      vendorInvoiceNo: { $exists: true, $ne: null, $ne: "" },
+      vendorInvoiceNo: { $type: "string", $gt: "" },
     },
   }
 );

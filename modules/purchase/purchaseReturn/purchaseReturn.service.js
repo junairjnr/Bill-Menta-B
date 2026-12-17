@@ -1,3 +1,7 @@
+import { postReturn } from "../../accounting/journal/posting.service.js";
+import { returnAmounts, returnTotals } from "../../common/returnAmounts.js";
+import Branch from "../../branch/branch.model.js";
+import { calculateLineGst, stateCodeFromGstin } from "../../../utils/gstTax.js";
 import mongoose from "mongoose";
 import PurchaseReturn from "./purchaseReturn.model.js";
 import PurchaseInvoice from "../purchaseInvoice/purchaseInvoice.model.js";
@@ -20,7 +24,8 @@ const recalcPaymentStatus = (invoice) => {
   const paid = Number(invoice.paidAmount || 0);
   invoice.balanceAmount = Math.max(0, Number((effectiveTotal - paid).toFixed(2)));
 
-  if (paid <= 0) invoice.paymentStatus = "pending";
+  if (effectiveTotal <= 0) invoice.paymentStatus = "paid";
+  else if (paid <= 0) invoice.paymentStatus = "pending";
   else if (paid >= effectiveTotal - 0.009) invoice.paymentStatus = "paid";
   else invoice.paymentStatus = "partial";
 };
@@ -60,13 +65,7 @@ const findInvoiceLine = (invoice, { slNo, itemId, invoiceItemId }) => {
   return null;
 };
 
-const buildPurchaseReturnLine = (invoiceLine, qty) => {
-  const ratio = qty / invoiceLine.qty;
-  const taxableValue = Number((invoiceLine.taxableValue * ratio).toFixed(2));
-  const sgst = Number((invoiceLine.sgst * ratio).toFixed(2));
-  const cgst = Number((invoiceLine.cgst * ratio).toFixed(2));
-  const total = Number((invoiceLine.total * ratio).toFixed(2));
-
+const buildPurchaseReturnLine = (invoiceLine, qty, previous) => {
   return {
     invoiceItemId: invoiceLine._id,
     itemId: invoiceLine.itemId,
@@ -75,15 +74,13 @@ const buildPurchaseReturnLine = (invoiceLine, qty) => {
     rate: invoiceLine.rate,
     qty,
     taxPercent: invoiceLine.taxPercent,
-    taxableValue,
-    sgst,
-    cgst,
-    total,
+    ...returnAmounts(invoiceLine, qty, previous),
   };
 };
 
-export const getReturnableItems = async (companyId, purchaseInvoiceId) => {
+export const getReturnableItems = async (companyId, purchaseInvoiceId, branchId, financialYearId) => {
   const invoice = await PurchaseInvoice.findOne({
+    branchId, financialYearId,
     _id: purchaseInvoiceId,
     companyId,
     isActive: true,
@@ -133,14 +130,13 @@ const vendorSnapshotFromCustomer = (vendor) => ({
     .join(", "),
 });
 
-const buildManualPurchaseReturnLine = (dbItem, row, slNo) => {
+const buildManualPurchaseReturnLine = (dbItem, row, slNo, supply) => {
   const qty = Number(row.qty);
   const rate = Number(row.rate);
-  const taxPercent = Number(row.taxPercent ?? dbItem.taxPercent ?? 18);
   const taxableValue = Number((qty * rate).toFixed(2));
-  const sgst = Number(((taxableValue * taxPercent) / 200).toFixed(2));
-  const cgst = Number(((taxableValue * taxPercent) / 200).toFixed(2));
-  const total = Number((taxableValue + sgst + cgst).toFixed(2));
+  const taxPercent = Number(row.taxPercent ?? dbItem.taxPercent ?? 0);
+  const { sgst, cgst, igst } = calculateLineGst({ taxableValue, taxPercent, ...supply });
+  const total = Number((taxableValue + sgst + cgst + igst).toFixed(2));
 
   return {
     slNo,
@@ -152,13 +148,14 @@ const buildManualPurchaseReturnLine = (dbItem, row, slNo) => {
     qty,
     taxPercent,
     taxableValue,
-    sgst,
+    sgst, igst,
     cgst,
     total,
   };
 };
 
 const createManualPurchaseReturn = async ({
+  userId,
   companyId,
   branchId,
   financialYearId,
@@ -175,14 +172,17 @@ const createManualPurchaseReturn = async ({
   if (!warehouseId) throw new ApiError(400, "Warehouse is required for manual return");
   if (!items?.length) throw new ApiError(400, "At least one return item is required");
 
-  const [vendor, warehouse] = await Promise.all([
-    Customer.findOne({ _id: vendorId, companyId, type: "purchase", isActive: true }),
-    Warehouse.findOne({ _id: warehouseId, companyId, isActive: true }),
-  ]);
+  const vendor = await Customer.findOne({ _id: vendorId, companyId, type: "purchase", isActive: true });
+  const warehouse = await Warehouse.findOne({ _id: warehouseId, companyId, isActive: true });
 
   if (!vendor) throw new ApiError(404, "Vendor not found");
   if (!warehouse) throw new ApiError(404, "Warehouse not found");
 
+  const branch = await Branch.findOne({ _id: branchId, companyId }).select("address gstin");
+  const supply = {
+    supplierStateCode: branch?.address?.stateCode || stateCodeFromGstin(branch?.gstin),
+    placeOfSupplyStateCode: vendor.address?.stateCode || stateCodeFromGstin(vendor.gstin),
+  };
   const itemIds = [...new Set(items.map((row) => String(row.itemId)).filter(Boolean))];
   const dbItems = await Item.find({ _id: { $in: itemIds }, companyId, isActive: true }).populate(
     "uomId",
@@ -206,7 +206,7 @@ const createManualPurchaseReturn = async ({
     const dbItem = itemMap[String(row.itemId)];
     if (!dbItem) throw new ApiError(404, `Item not found: ${row.itemId}`);
 
-    const built = buildManualPurchaseReturnLine(dbItem, row, processedItems.length + 1);
+    const built = buildManualPurchaseReturnLine(dbItem, row, processedItems.length + 1, supply);
     processedItems.push(built);
     netAmount += built.taxableValue;
     totalSGST += built.sgst;
@@ -217,10 +217,7 @@ const createManualPurchaseReturn = async ({
     throw new ApiError(400, "No valid return quantities provided");
   }
 
-  const totalTax = Number((totalSGST + totalCGST).toFixed(2));
-  const total = Number((netAmount + totalTax).toFixed(2));
-  const grandTotal = Math.round(total);
-  const roundOff = Number((grandTotal - total).toFixed(2));
+  const { totalIGST, totalTax, total, grandTotal, roundOff, cashDiscountAmt } = returnTotals(processedItems);
   const returnNo = await getNextPurchaseReturnNo(companyId, financialYearId);
   const originalInvoiceNo = referenceInvoiceNo?.trim() || "MANUAL";
   const normalizedAttachments = normalizeAttachments(companyId, attachments);
@@ -245,6 +242,7 @@ const createManualPurchaseReturn = async ({
           netAmount: Number(netAmount.toFixed(2)),
           totalSGST: Number(totalSGST.toFixed(2)),
           totalCGST: Number(totalCGST.toFixed(2)),
+          totalIGST, cashDiscountAmt, createdBy: userId,
           totalTax,
           total,
           roundOff,
@@ -268,7 +266,7 @@ const createManualPurchaseReturn = async ({
           uomId: row.uomId,
           movementType: "purchase_return",
           qty: row.qty,
-          rate: row.rate,
+          rate: row.taxableValue / row.qty,
           referenceType: "PurchaseReturn",
           referenceId: purchaseReturn._id,
           referenceNo: returnNo,
@@ -277,6 +275,7 @@ const createManualPurchaseReturn = async ({
       );
     }
 
+    await postReturn(purchaseReturn, false, userId, session);
     return purchaseReturn;
   });
 };
@@ -285,7 +284,7 @@ export const createPurchaseReturn = async (payload) => {
   const {
     companyId,
     branchId,
-    financialYearId,
+    financialYearId, userId,
     purchaseInvoiceId,
     returnDate,
     items,
@@ -302,6 +301,7 @@ export const createPurchaseReturn = async (payload) => {
 
   if (isManual) {
     return createManualPurchaseReturn({
+      userId,
       companyId,
       branchId,
       financialYearId,
@@ -354,7 +354,8 @@ export const createPurchaseReturn = async (payload) => {
       );
     }
 
-    const built = buildPurchaseReturnLine(invoiceLine, qty);
+    returnedMap[String(invoiceLine._id)] = alreadyReturned + qty;
+    const built = buildPurchaseReturnLine(invoiceLine, qty, alreadyReturned);
     processedItems.push(built);
     netAmount += built.taxableValue;
     totalSGST += built.sgst;
@@ -365,10 +366,7 @@ export const createPurchaseReturn = async (payload) => {
     throw new ApiError(400, "No valid return quantities provided");
   }
 
-  const totalTax = Number((totalSGST + totalCGST).toFixed(2));
-  const total = Number((netAmount + totalTax).toFixed(2));
-  const grandTotal = Math.round(total);
-  const roundOff = Number((grandTotal - total).toFixed(2));
+  const { totalIGST, totalTax, total, grandTotal, roundOff, cashDiscountAmt } = returnTotals(processedItems, invoice, returnedMap);
   const returnNo = await getNextPurchaseReturnNo(companyId, financialYearId);
   const normalizedAttachments = normalizeAttachments(companyId, attachments);
 
@@ -391,6 +389,7 @@ export const createPurchaseReturn = async (payload) => {
         netAmount: Number(netAmount.toFixed(2)),
         totalSGST: Number(totalSGST.toFixed(2)),
         totalCGST: Number(totalCGST.toFixed(2)),
+        totalIGST, cashDiscountAmt, createdBy: userId,
         totalTax,
         total,
         roundOff,
@@ -417,7 +416,7 @@ export const createPurchaseReturn = async (payload) => {
           uomId: row.uomId,
           movementType: "purchase_return",
           qty: row.qty,
-          rate: row.rate,
+          rate: row.taxableValue / row.qty,
           referenceType: "PurchaseReturn",
           referenceId: purchaseReturn._id,
           referenceNo: returnNo,
@@ -426,6 +425,7 @@ export const createPurchaseReturn = async (payload) => {
       );
     }
 
+    await postReturn(purchaseReturn, false, userId, session);
     return purchaseReturn;
   });
 };
@@ -469,8 +469,8 @@ export const getAllPurchaseReturns = async ({
   };
 };
 
-export const getOnePurchaseReturn = async (companyId, returnId) => {
-  const purchaseReturn = await PurchaseReturn.findOne({ _id: returnId, companyId, isActive: true })
+export const getOnePurchaseReturn = async (companyId, returnId, branchId, financialYearId) => {
+  const purchaseReturn = await PurchaseReturn.findOne({ _id: returnId, companyId, branchId, financialYearId, isActive: true })
     .populate("vendorId", "name phone gstin address")
     .populate("warehouseId", "name code")
     .populate("purchaseInvoiceId", "invoiceNo vendorInvoiceNo purchaseDate grandTotal returnedAmount")

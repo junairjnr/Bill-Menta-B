@@ -33,9 +33,9 @@ const stockLedgerSchema = new mongoose.Schema(
       type: String,
       enum: [
         "purchase_in",
-        "purchase_return",
+        "purchase_return", "purchase_cancel",
         "sales_out",
-        "sales_return",
+        "sales_return", "sales_cancel",
         "transfer_in",
         "transfer_out",
         "adjustment_in",

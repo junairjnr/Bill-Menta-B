@@ -14,8 +14,8 @@ const rolePermissionSchema = new mongoose.Schema(
       required: true,
     },
     views: {
-      type: Map,
-      of: Boolean,
+      // Permission names are dotted. Mongoose Map rejects these keys.
+      type: mongoose.Schema.Types.Mixed,
       default: {},
     },
   },

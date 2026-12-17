@@ -44,7 +44,7 @@ export const salesReturnReport = asyncHandler(async (req, res) => {
       .populate("warehouseId", "name code")
       .populate("priceLevelId", "name taxPercent")
       .select(
-        "returnNo returnDate returnMode salesType customerId customerSnapshot warehouseId priceLevelSnapshot originalInvoiceNo referenceInvoiceNo netAmount totalSGST totalCGST totalTax grandTotal status"
+        "returnNo returnDate returnMode salesType customerId customerSnapshot warehouseId priceLevelSnapshot originalInvoiceNo referenceInvoiceNo netAmount totalSGST totalCGST totalIGST totalTax grandTotal status"
       )
       .sort({ returnDate: -1 })
       .skip(skip)
@@ -54,7 +54,7 @@ export const salesReturnReport = asyncHandler(async (req, res) => {
   ]);
 
   const allData = await SalesReturn.find(filter)
-    .select("netAmount totalSGST totalCGST totalTax grandTotal salesType")
+    .select("netAmount totalSGST totalCGST totalIGST totalTax grandTotal salesType")
     .lean();
 
   const summary = allData.reduce(
@@ -62,6 +62,7 @@ export const salesReturnReport = asyncHandler(async (req, res) => {
       acc.totalNetAmount += row.netAmount ?? 0;
       acc.totalSGST += row.totalSGST ?? 0;
       acc.totalCGST += row.totalCGST ?? 0;
+      acc.totalIGST += row.totalIGST ?? 0;
       acc.totalTax += row.totalTax ?? 0;
       acc.grandTotal += row.grandTotal ?? 0;
       if (row.salesType === "retail") acc.retailCount += 1;
@@ -72,6 +73,7 @@ export const salesReturnReport = asyncHandler(async (req, res) => {
       totalNetAmount: 0,
       totalSGST: 0,
       totalCGST: 0,
+      totalIGST: 0,
       totalTax: 0,
       grandTotal: 0,
       retailCount: 0,
@@ -83,6 +85,7 @@ export const salesReturnReport = asyncHandler(async (req, res) => {
   summary.totalNetAmount = Number(summary.totalNetAmount.toFixed(2));
   summary.totalSGST = Number(summary.totalSGST.toFixed(2));
   summary.totalCGST = Number(summary.totalCGST.toFixed(2));
+  summary.totalIGST = Number(summary.totalIGST.toFixed(2));
   summary.totalTax = Number(summary.totalTax.toFixed(2));
   summary.grandTotal = Number(summary.grandTotal.toFixed(2));
 

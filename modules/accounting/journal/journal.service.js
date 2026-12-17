@@ -71,12 +71,13 @@ export const createJournalEntry = async (
 };
 
 export const reverseJournalEntry = async (
-  { companyId, branchId, financialYearId, journalId, entryDate, userId },
+  { companyId, branchId, financialYearId, journalId, entryDate, userId, manualOnly = false },
   session = null
 ) => {
   const original = await JournalEntry.findOne({
     _id: journalId,
-    companyId,
+    companyId, branchId, financialYearId,
+    ...(manualOnly ? { referenceType: "Manual" } : {}),
     status: "posted",
   }).session(session);
 
@@ -98,7 +99,7 @@ export const reverseJournalEntry = async (
       companyId,
       branchId,
       financialYearId,
-      entryDate: entryDate || new Date(),
+      entryDate: entryDate || original.entryDate,
       referenceType: "Reversal",
       referenceId: original._id,
       referenceNo: original.journalNo,
@@ -132,7 +133,7 @@ export const listJournalEntries = async ({
   page = 1,
   limit = 20,
 }) => {
-  const filter = { companyId, branchId, financialYearId, status: "posted" };
+  const filter = { companyId, branchId, financialYearId, status: { $in: ["posted", "reversed"] } };
   if (referenceType) filter.referenceType = referenceType;
 
   if (dateFrom || dateTo) {
@@ -163,8 +164,8 @@ export const listJournalEntries = async ({
   };
 };
 
-export const getOneJournalEntry = async (companyId, id) => {
-  const entry = await JournalEntry.findOne({ _id: id, companyId }).lean();
+export const getOneJournalEntry = async (companyId, id, branchId, financialYearId) => {
+  const entry = await JournalEntry.findOne({ _id: id, companyId, branchId, financialYearId }).lean();
   if (!entry) throw new ApiError(404, "Journal entry not found");
   return entry;
 };

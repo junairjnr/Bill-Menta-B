@@ -1,32 +1,25 @@
 import mongoose from "mongoose";
+import { AsyncLocalStorage } from "node:async_hooks";
+import ApiError from "./ApiError.js";
 
-const TRANSACTION_UNSUPPORTED =
-  /Transaction numbers are only allowed|replica set|multi-document transaction/i;
+// Include reads by existing services (number previews, item lookup and return
+// limits) in the same snapshot, including queries without an explicit session.
+mongoose.set("transactionAsyncLocalStorage", true);
+const transaction = new AsyncLocalStorage();
 
-/**
- * Runs work inside a MongoDB transaction when supported (replica set).
- * Falls back to running without a session on standalone/local MongoDB.
- */
 export async function withTransaction(work) {
-  const session = await mongoose.startSession();
-
+  const current = transaction.getStore();
+  if (current) return work(current);
   try {
-    session.startTransaction();
-    const result = await work(session);
-    await session.commitTransaction();
-    return result;
-  } catch (err) {
-    if (session.inTransaction()) {
-      await session.abortTransaction();
+    return await mongoose.connection.transaction(
+      session => transaction.run(session, () => work(session)),
+      { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } }
+    );
+  } catch (error) {
+    if (error.code === 20 && /Transaction numbers/.test(error.message)) {
+      throw new ApiError(503, "Posting requires a MongoDB replica set or sharded cluster");
     }
-
-    if (TRANSACTION_UNSUPPORTED.test(err.message || "")) {
-      return work(null);
-    }
-
-    throw err;
-  } finally {
-    session.endSession();
+    throw error;
   }
 }
 

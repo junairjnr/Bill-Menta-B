@@ -25,6 +25,7 @@ const toObjectId = (value) => {
 
 const buildCompanyFilter = (req, extra = {}) => ({
   companyId: toObjectId(req.companyId),
+  branchId: toObjectId(req.branchId),
   financialYearId: toObjectId(req.fyId),
   isActive: { $ne: false },
   ...extra,
@@ -257,6 +258,7 @@ export const dashboardReport = asyncHandler(async (req, res) => {
       .limit(5)
       .lean(),
     Stock.find({
+      branchId: invoiceFilter.branchId,
       companyId: invoiceFilter.companyId,
       financialYearId: invoiceFilter.financialYearId,
       qty: { $lte: LOW_STOCK_THRESHOLD },
@@ -277,7 +279,7 @@ export const dashboardReport = asyncHandler(async (req, res) => {
 
   const itemIds = topSoldRows.map((row) => row._id).filter(Boolean);
   const items = itemIds.length
-    ? await Item.find({ _id: { $in: itemIds } })
+    ? await Item.find({ companyId: req.companyId, _id: { $in: itemIds } })
         .select("name code")
         .lean()
     : [];

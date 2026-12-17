@@ -2,29 +2,14 @@ import ApiResponse from "../../../utils/ApiResponse.js";
 import asyncHandler from "../../../utils/asyncHandler.js";
 import PurchaseReturn from "../../purchase/purchaseReturn/purchaseReturn.model.js";
 
-const DEFAULT_GST_PERCENT = 18;
-
-const lineTax = (itemRow) => {
-  const taxableValue = Number(
-    itemRow?.taxableValue ?? Number(itemRow?.qty || 0) * Number(itemRow?.rate || 0)
-  );
-  const taxPercent = Number(itemRow?.taxPercent) || DEFAULT_GST_PERCENT;
-  const sgst =
-    itemRow?.sgst > 0
-      ? Number(itemRow.sgst)
-      : Number(((taxableValue * taxPercent) / 200).toFixed(2));
-  const cgst =
-    itemRow?.cgst > 0
-      ? Number(itemRow.cgst)
-      : Number(((taxableValue * taxPercent) / 200).toFixed(2));
-  return { taxableValue, sgst, cgst };
-};
+import { lineTax } from "../recordedTax.js";
 
 export const purchaseReturnHistory = asyncHandler(async (req, res) => {
   const { itemId, vendorId, dateFrom, dateTo, page = 1, limit = 20 } = req.query;
 
   const filter = {
     companyId: req.companyId,
+    branchId: req.branchId,
     financialYearId: req.fyId,
     isActive: { $ne: false },
     status: "confirmed",
@@ -55,9 +40,9 @@ export const purchaseReturnHistory = asyncHandler(async (req, res) => {
     .lean();
 
   const mapRow = (doc, itemRow) => {
-    const { taxableValue, sgst, cgst } = lineTax(itemRow);
+    const { taxableValue, sgst, cgst, igst } = lineTax(itemRow);
     const total =
-      itemRow?.total > 0 ? itemRow.total : Number((taxableValue + sgst + cgst).toFixed(2));
+      itemRow?.total > 0 ? itemRow.total : Number((taxableValue + sgst + cgst + igst).toFixed(2));
 
     return {
       _id: doc._id,
@@ -75,7 +60,7 @@ export const purchaseReturnHistory = asyncHandler(async (req, res) => {
       rate: itemRow?.rate || 0,
       taxableValue,
       sgst,
-      cgst,
+      cgst, igst,
       total,
     };
   };
@@ -100,6 +85,7 @@ export const purchaseReturnHistory = asyncHandler(async (req, res) => {
     totalTaxable: Number(allRows.reduce((sum, row) => sum + row.taxableValue, 0).toFixed(2)),
     totalSGST: Number(allRows.reduce((sum, row) => sum + row.sgst, 0).toFixed(2)),
     totalCGST: Number(allRows.reduce((sum, row) => sum + row.cgst, 0).toFixed(2)),
+    totalIGST: Number(allRows.reduce((sum, row) => sum + row.igst, 0).toFixed(2)),
     avgRate: allRows.length
       ? Number((allRows.reduce((sum, row) => sum + row.rate, 0) / allRows.length).toFixed(2))
       : 0,

@@ -99,7 +99,7 @@ export const createSalesInvoice = async ({
   branchId,
   financialYearId,
   warehouseId,
-  invoiceDate,
+  invoiceDate, dueDate,
   salesType,
   priceLevelId,
   customerId,
@@ -154,23 +154,12 @@ export const createSalesInvoice = async ({
     throw new ApiError(400, "One or more items not found");
   }
 
+  const stocks = await Stock.find({ companyId, branchId, warehouseId, financialYearId,
+    itemId: { $in: itemIds } }).lean();
+  const stockByItem = new Map(stocks.map(row => [String(row.itemId), row]));
   for (const row of items) {
-    const qty = Number(row.qty) || 0;
-    if (qty <= 0) continue;
-
-    const stock = await Stock.findOne({
-      companyId,
-      warehouseId,
-      itemId: row.itemId,
-      financialYearId,
-    }).lean();
-
-    if ((stock?.qty ?? 0) < qty) {
-      const dbItem = dbItems.find((d) => String(d._id) === String(row.itemId));
-      throw new ApiError(
-        400,
-        `Insufficient stock for ${dbItem?.name || "item"}. Available: ${stock?.qty ?? 0}, Requested: ${qty}`
-      );
+    if ((stockByItem.get(String(row.itemId))?.qty ?? 0) < Number(row.qty)) {
+      throw new ApiError(400, "Insufficient stock for " + dbItems.find(item => item.id === String(row.itemId))?.name);
     }
   }
 
@@ -223,6 +212,7 @@ export const createSalesInvoice = async ({
       priceLevelPct,
       rate,
       qty: row.qty,
+      avgCost: stockByItem.get(String(row.itemId)).avgCost,
       discount,
       discountAmt,
       taxableValue,
@@ -305,7 +295,7 @@ export const createSalesInvoice = async ({
         financialYearId,
         warehouseId,
         invoiceNo,
-        invoiceDate: new Date(invoiceDate),
+        invoiceDate: new Date(invoiceDate), dueDate: dueDate || undefined, createdBy: userId,
         salesType,
         ...(priceLevel ? { priceLevelId: priceLevel._id, priceLevelSnapshot } : {}),
         customerId,
@@ -322,7 +312,7 @@ export const createSalesInvoice = async ({
         netAmount: totals.netAmount,
         totalSGST: totals.totalSGST,
         totalCGST: totals.totalCGST,
-        totalIGST,
+        totalIGST: round2(totalIGST),
         totalTax: totals.totalTax,
         total: totals.total,
         roundOff: totals.roundOff,
@@ -338,14 +328,6 @@ export const createSalesInvoice = async ({
     );
 
     for (const row of processedItems) {
-      const stock = await Stock.findOne({
-        companyId,
-        warehouseId,
-        itemId: row.itemId,
-        financialYearId,
-      }).session(session);
-      row.avgCost = stock?.avgCost ?? 0;
-
       await moveStock({
         companyId,
         branchId,
@@ -355,7 +337,7 @@ export const createSalesInvoice = async ({
         uomId: row.uomId,
         movementType: "sales_out",
         qty: row.qty,
-        rate: row.rate,
+        rate: row.avgCost,
         referenceType: "SalesInvoice",
         referenceId: invoice._id,
         referenceNo: invoiceNo,
@@ -380,7 +362,7 @@ export const createSalesInvoice = async ({
     if (quotationId) {
       await markQuotationConverted({
         companyId,
-        quotationId,
+        quotationId, branchId, financialYearId,
         salesInvoiceId: invoice._id,
       });
     }
@@ -404,7 +386,7 @@ export const getAllSalesInvoices = async ({
       .populate("customerId",   "name phone")
       .populate("warehouseId",  "name code")
       .populate("priceLevelId", "name taxPercent")
-      .select("invoiceNo invoiceDate salesType customerId customerSnapshot warehouseId priceLevelSnapshot grandTotal paidAmount balanceAmount paymentStatus saleMode status createdAt")
+      .select("invoiceNo invoiceDate salesType customerId customerSnapshot warehouseId priceLevelSnapshot grandTotal paidAmount balanceAmount paymentStatus saleMode dueDate paidAmount balanceAmount paymentStatus status cancellation createdAt")
       .sort({ invoiceDate: -1 })
       .skip(skip).limit(limit).lean(),
     SalesInvoice.countDocuments(filter),
@@ -425,8 +407,8 @@ export const getAllSalesInvoices = async ({
 };
 
 // ── Get one sales invoice ─────────────────────────────────────
-export const getOneSalesInvoice = async (companyId, invoiceId) => {
-  const invoice = await SalesInvoice.findOne({ _id: invoiceId, companyId })
+export const getOneSalesInvoice = async (companyId, invoiceId, branchId, financialYearId) => {
+  const invoice = await SalesInvoice.findOne({ _id: invoiceId, companyId, branchId, financialYearId })
     .populate("customerId",    "name phone gstin address")
     .populate("warehouseId",   "name code")
     .populate("priceLevelId",  "name taxPercent")

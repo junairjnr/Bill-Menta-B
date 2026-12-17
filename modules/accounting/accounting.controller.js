@@ -1,3 +1,4 @@
+import { postDocument } from "../../utils/posting.js";
 import asyncHandler from "../../utils/asyncHandler.js";
 import ApiResponse from "../../utils/ApiResponse.js";
 import * as coaService from "./chartOfAccount/chartOfAccount.service.js";
@@ -44,12 +45,12 @@ export const listJournals = asyncHandler(async (req, res) => {
 });
 
 export const getJournal = asyncHandler(async (req, res) => {
-  const data = await journalService.getOneJournalEntry(req.companyId, req.params.id);
+  const data = await journalService.getOneJournalEntry(req.companyId, req.params.id, req.branchId, req.fyId);
   res.json(new ApiResponse(200, data));
 });
 
 export const createJournal = asyncHandler(async (req, res) => {
-  const data = await manualJournalService.createManualJournal({
+  const data = await postDocument(req, session => manualJournalService.createManualJournal({
     companyId: req.companyId,
     branchId: req.branchId,
     financialYearId: req.fyId,
@@ -58,19 +59,20 @@ export const createJournal = asyncHandler(async (req, res) => {
     narration: req.body.narration,
     lines: req.body.lines,
     userId: req.user?.id,
-  });
+  }, session));
   res.status(201).json(new ApiResponse(201, data, "Journal entry created"));
 });
 
 export const reverseJournal = asyncHandler(async (req, res) => {
-  const data = await journalService.reverseJournalEntry({
+  const data = await postDocument(req, session => journalService.reverseJournalEntry({
     companyId: req.companyId,
     branchId: req.branchId,
     financialYearId: req.fyId,
+    manualOnly: true,
     journalId: req.params.id,
     entryDate: req.body.entryDate,
     userId: req.user?.id,
-  });
+  }, session));
   res.json(new ApiResponse(200, data, "Journal reversed"));
 });
 

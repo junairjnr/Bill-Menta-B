@@ -1,5 +1,9 @@
 const errorHandler = (err, req, res, next) => {
-  const statusCode = err.statusCode || 500;
+  const statusCode = err.statusCode || (
+    ["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(err.name) ? 401 :
+    ["ValidationError", "CastError"].includes(err.name) ? 400 :
+    err.code === 11000 ? 409 : 500
+  );
   const isProd = process.env.NODE_ENV === "production";
   const message =
     isProd && statusCode >= 500

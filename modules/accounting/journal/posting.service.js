@@ -83,15 +83,13 @@ export const postSalesInvoice = async (
   const existing = await getJournalByReference(companyId, "SalesInvoice", invoice._id);
   if (existing) return existing;
 
-  const [ar, sales, gst, cogs, inventory, cash, expenseAcc] = await Promise.all([
-    getAccountByCode(companyId, COA.ACCOUNTS_RECEIVABLE, session),
-    getAccountByCode(companyId, COA.SALES, session),
-    getAccountByCode(companyId, COA.GST_PAYABLE, session),
-    getAccountByCode(companyId, COA.COGS, session),
-    getAccountByCode(companyId, COA.INVENTORY, session),
-    getAccountByCode(companyId, COA.CASH, session),
-    getAccountByCode(companyId, COA.EXPENSE, session),
-  ]);
+  const ar = await getAccountByCode(companyId, COA.ACCOUNTS_RECEIVABLE, session);
+  const sales = await getAccountByCode(companyId, COA.SALES, session);
+  const gst = await getAccountByCode(companyId, COA.GST_PAYABLE, session);
+  const cogs = await getAccountByCode(companyId, COA.COGS, session);
+  const inventory = await getAccountByCode(companyId, COA.INVENTORY, session);
+  const cash = await getAccountByCode(companyId, COA.CASH, session);
+  const expenseAcc = await getAccountByCode(companyId, COA.EXPENSE, session);
 
   const lines = [];
   const grandTotal = round2(invoice.grandTotal);
@@ -250,13 +248,11 @@ export const postPurchaseInvoice = async (
   const existing = await getJournalByReference(companyId, "PurchaseInvoice", invoice._id);
   if (existing) return existing;
 
-  const [inventory, gstInput, ap, cash, expenseAcc] = await Promise.all([
-    getAccountByCode(companyId, COA.INVENTORY, session),
-    getAccountByCode(companyId, COA.GST_INPUT, session),
-    getAccountByCode(companyId, COA.ACCOUNTS_PAYABLE, session),
-    getAccountByCode(companyId, COA.CASH, session),
-    getAccountByCode(companyId, COA.EXPENSE, session),
-  ]);
+  const inventory = await getAccountByCode(companyId, COA.INVENTORY, session);
+  const gstInput = await getAccountByCode(companyId, COA.GST_INPUT, session);
+  const ap = await getAccountByCode(companyId, COA.ACCOUNTS_PAYABLE, session);
+  const cash = await getAccountByCode(companyId, COA.CASH, session);
+  const expenseAcc = await getAccountByCode(companyId, COA.EXPENSE, session);
 
   const netAmount = round2(invoice.netAmount);
   const totalTax = round2(invoice.totalTax);
@@ -372,10 +368,8 @@ export const postReceipt = async (
   const existing = await getJournalByReference(companyId, "ReceiptPayment", voucher._id);
   if (existing) return existing;
 
-  const [cashBank, ar] = await Promise.all([
-    cashOrBankAccount(companyId, voucher.paymentMode, session),
-    getAccountByCode(companyId, COA.ACCOUNTS_RECEIVABLE, session),
-  ]);
+  const cashBank = await cashOrBankAccount(companyId, voucher.paymentMode, session);
+  const ar = await getAccountByCode(companyId, COA.ACCOUNTS_RECEIVABLE, session);
 
   const amount = round2(voucher.totalAmount);
   const lines = [
@@ -416,10 +410,8 @@ export const postVendorPayment = async (
   const existing = await getJournalByReference(companyId, "ReceiptPayment", voucher._id);
   if (existing) return existing;
 
-  const [ap, cashBank] = await Promise.all([
-    getAccountByCode(companyId, COA.ACCOUNTS_PAYABLE, session),
-    cashOrBankAccount(companyId, voucher.paymentMode, session),
-  ]);
+  const ap = await getAccountByCode(companyId, COA.ACCOUNTS_PAYABLE, session);
+  const cashBank = await cashOrBankAccount(companyId, voucher.paymentMode, session);
 
   const amount = round2(voucher.totalAmount);
   const lines = [
@@ -460,10 +452,8 @@ export const postExpense = async (
   const existing = await getJournalByReference(companyId, "Expense", expense._id);
   if (existing) return existing;
 
-  const [expenseAcc, cashBank] = await Promise.all([
-    getAccountByCode(companyId, COA.EXPENSE, session),
-    cashOrBankAccount(companyId, expense.paymentMode, session),
-  ]);
+  const expenseAcc = await getAccountByCode(companyId, COA.EXPENSE, session);
+  const cashBank = await cashOrBankAccount(companyId, expense.paymentMode, session);
 
   const amount = round2(expense.amount);
   const lines = [
@@ -525,3 +515,36 @@ export const ensureCOAExists = async (companyId, session) => {
     );
   }
 };
+
+// A return adjusts the party balance. Cash settlement is a separate event.
+export async function postReturn(doc, sales, userId, session) {
+  const { companyId, branchId, financialYearId, grandTotal, totalTax, netAmount } = doc;
+  const account = code => getAccountByCode(companyId, code, session);
+  const lines = [];
+  if (sales) {
+    lines.push(line(await account(COA.SALES), { debit: netAmount }));
+    if (totalTax) lines.push(line(await account(COA.GST_PAYABLE), { debit: totalTax }));
+    lines.push(line(await account(COA.ACCOUNTS_RECEIVABLE), { customerId: doc.customerId, credit: grandTotal }));
+    const cost = round2(doc.items.reduce((sum, item) => sum + round2(item.qty * item.avgCost), 0));
+    if (!Number.isFinite(cost)) throw new ApiError(409, "Missing return cost");
+    if (cost) {
+      lines.push(line(await account(COA.INVENTORY), { debit: cost }));
+      lines.push(line(await account(COA.COGS), { credit: cost }));
+    }
+  } else {
+    lines.push(line(await account(COA.ACCOUNTS_PAYABLE), { vendorId: doc.vendorId, debit: grandTotal }));
+    lines.push(line(await account(COA.INVENTORY), { credit: netAmount }));
+    if (totalTax) lines.push(line(await account(COA.GST_INPUT), { credit: totalTax }));
+  }
+  if (doc.cashDiscountAmt) {
+    lines.push(line(await account(COA.EXPENSE), {
+      [sales ? "credit" : "debit"]: doc.cashDiscountAmt, narration: "Reverse cash discount",
+    }));
+  }
+  await appendRoundOffLine(lines, companyId, sales ? -doc.roundOff : doc.roundOff, doc.returnNo, session);
+  return createJournalEntry({
+    companyId, branchId, financialYearId, entryDate: doc.returnDate, userId,
+    referenceType: sales ? "SalesReturn" : "PurchaseReturn", referenceId: doc._id,
+    referenceNo: doc.returnNo, narration: doc.notes || doc.returnNo, lines,
+  }, session);
+}

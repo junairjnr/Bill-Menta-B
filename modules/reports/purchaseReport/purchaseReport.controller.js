@@ -47,7 +47,7 @@ export const purchaseReport = asyncHandler(async (req, res) => {
     PurchaseInvoice.find(filter)
       .populate("vendorId",    "name phone")
       .populate("warehouseId", "name code")
-      .select("invoiceNo vendorInvoiceNo purchaseDate vendorId vendorSnapshot warehouseId items netAmount totalSGST totalCGST totalTax grandTotal status")
+      .select("invoiceNo vendorInvoiceNo purchaseDate vendorId vendorSnapshot warehouseId items netAmount totalSGST totalCGST totalIGST totalTax grandTotal status")
       .sort({ purchaseDate: -1 })
       .skip(skip)
       .limit(Number(limit))
@@ -59,7 +59,7 @@ export const purchaseReport = asyncHandler(async (req, res) => {
 
   // Summary totals
   const allData = await PurchaseInvoice.find(filter)
-    .select("items netAmount totalSGST totalCGST totalTax grandTotal")
+    .select("items netAmount totalSGST totalCGST totalIGST totalTax grandTotal")
     .lean();
 
   const summary = allData.reduce(
@@ -68,6 +68,7 @@ export const purchaseReport = asyncHandler(async (req, res) => {
       acc.totalNetAmount += row.netAmount ?? 0;
       acc.totalSGST += tax.totalSGST;
       acc.totalCGST += tax.totalCGST;
+      acc.totalIGST += tax.totalIGST;
       acc.totalTax += tax.totalTax;
       acc.grandTotal += row.grandTotal ?? 0;
       return acc;
@@ -76,6 +77,7 @@ export const purchaseReport = asyncHandler(async (req, res) => {
       totalNetAmount: 0,
       totalSGST: 0,
       totalCGST: 0,
+      totalIGST: 0,
       totalTax: 0,
       grandTotal: 0,
     }
@@ -85,6 +87,7 @@ export const purchaseReport = asyncHandler(async (req, res) => {
   summary.totalNetAmount = Number(summary.totalNetAmount.toFixed(2));
   summary.totalSGST = Number(summary.totalSGST.toFixed(2));
   summary.totalCGST = Number(summary.totalCGST.toFixed(2));
+  summary.totalIGST = Number(summary.totalIGST.toFixed(2));
   summary.totalTax = Number(summary.totalTax.toFixed(2));
   summary.grandTotal = Number(summary.grandTotal.toFixed(2));
 

@@ -268,6 +268,7 @@ const salesItemSchema = new mongoose.Schema(
     taxPercent: { type: Number, default: 0, min: 0, max: 100 },
     sgst: { type: Number, default: 0 },
     cgst: { type: Number, default: 0 },
+    avgCost: { type: Number, min: 0 },
     igst: { type: Number, default: 0 },
     total: { type: Number, required: true },
   },
@@ -343,6 +344,20 @@ const salesInvoiceSchema = new mongoose.Schema(
     billTotal: { type: Number, default: 0 },
     saleMode: { type: String, enum: ["credit", "cash"], default: "cash" },
 
+    cancellation: {
+      type: new mongoose.Schema({
+        reason: { type: String, required: true, maxlength: 500 },
+        requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        requestedAt: { type: Date, default: Date.now },
+        status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+        reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        reviewedAt: Date,
+        comment: { type: String, maxlength: 500 },
+      }),
+      default: undefined,
+    },
+    dueDate: Date,
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     returnedAmount: { type: Number, default: 0 },
 
     // ── Payment tracking ── ADD THESE ────────────────────

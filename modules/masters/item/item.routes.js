@@ -1,3 +1,4 @@
+import { permit } from "../../../middlewares/access.js";
 import express from "express";
 import protect from "../../../middlewares/authHandler.js";
 import crudFactory from "../../../utils/crudFactory.js";
@@ -20,8 +21,17 @@ const ctrl = crudFactory(itemModel, {
   ],
 });
 
+const checkReferences = async (req) => {
+  for (const [field, model] of Object.entries({ categoryId: "ItemCategory", uomId: "Uom", taxMasterId: "TaxMaster" })) {
+    if (req.body[field] && !await itemModel.db.model(model).exists({
+      _id: req.body[field], companyId: req.companyId, isActive: true,
+    })) throw new ApiError(400, "Invalid product reference " + field);
+  }
+};
+
 const create = asyncHandler(async (req, res) => {
   delete req.body.companyId;
+  await checkReferences(req);
   req.body.name = await assertUniqueItemName(req.companyId, req.body.name);
 
   try {
@@ -44,6 +54,7 @@ const create = asyncHandler(async (req, res) => {
 
 const update = asyncHandler(async (req, res) => {
   delete req.body.companyId;
+  await checkReferences(req);
 
   if (req.body.name !== undefined) {
     req.body.name = await assertUniqueItemName(
@@ -80,11 +91,21 @@ const update = asyncHandler(async (req, res) => {
   }
 });
 
-router.use(protect);
 
+
+router.use(protect, permit("master.product"));
+router.get("/scan", asyncHandler(async (req, res) => {
+  const code = req.query.code;
+  if (typeof code !== "string" || !code.trim() || code.length > 128) throw new ApiError(400, "Invalid barcode");
+  const matches = await itemModel.find({ companyId: req.companyId, isActive: true, code: code.trim() })
+    .select("name code hsnCode salesRate price taxPercent taxMasterId uomId")
+    .populate("uomId", "name shortCode").populate("taxMasterId", "name taxPercent").limit(2).lean();
+  if (!matches.length) throw new ApiError(404, "No active product matches this barcode");
+  if (matches.length > 1) throw new ApiError(409, "Multiple products share this code. Select the product manually.");
+  res.json(new ApiResponse(200, matches[0]));
+}));
 router.get(
   "/search",
-  protect,
   asyncHandler(async (req, res) => {
     const { q = "" } = req.query;
 

@@ -27,7 +27,10 @@ export const updateRolePermissions = asyncHandler(async (req, res) => {
 });
 
 export const getCompanySettings = asyncHandler(async (req, res) => {
-  const data = await settingsService.getCompanySettings(req.companyId);
+  const company = await settingsService.getCompanySettings(req.companyId);
+  const { _id, name, address, gstin, logo, terms, defaultSalesType, phone, email } = company;
+  const data = req.permissions["settings.company.view"] ? company :
+    { _id, name, address, gstin, logo, terms, defaultSalesType, phone, email };
   res.json(new ApiResponse(200, data));
 });
 

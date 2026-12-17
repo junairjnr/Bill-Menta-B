@@ -1,3 +1,4 @@
+import { permit } from "../../../middlewares/access.js";
 import express from "express";
 import protect from "../../../middlewares/authHandler.js";
 import crudFactory from "../../../utils/crudFactory.js";
@@ -66,9 +67,9 @@ const update = asyncHandler(async (req, res) => {
   }
 });
 
+router.use(protect, permit("master.customer"));
 router.get(
   "/search",
-  protect,
   asyncHandler(async (req, res) => {
     const { q = "", type, customerType } = req.query;
 
@@ -92,7 +93,7 @@ router.get(
   })
 );
 
-router.use(protect);
+
 router.get("/", ctrl.getAll);
 router.get("/:id", ctrl.getOne);
 router.post("/add", create);

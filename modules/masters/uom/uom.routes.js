@@ -1,3 +1,4 @@
+import { permit } from "../../../middlewares/access.js";
 import Uom from "./uom.model.js";
 // import { roleGuard } from "../../../middleware/roleGuard.js";
 
@@ -12,8 +13,9 @@ const ctrl = crudFactory(Uom, {
   hasTextIndex: true,
 });
 
-router.use(protect);
 
+
+router.use(protect, permit("master.uom"));
 router.get("/", ctrl.getAll);
 router.get("/:id", ctrl.getOne);
 router.post("/add", ctrl.create);

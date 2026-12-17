@@ -15,10 +15,10 @@ router.post("/roles", roleManagementGuard("add"), ctrl.createRole);
 router.put("/roles/:id", roleManagementGuard("edit"), ctrl.updateRole);
 router.delete("/roles/:id", roleManagementGuard("delete"), ctrl.deleteRole);
 
+router.get("/company", ctrl.getCompanySettings);
 router.use(superAdminGuard);
 router.get("/permissions", ctrl.getRolePermissions);
 router.put("/permissions/:role", ctrl.updateRolePermissions);
-router.get("/company", ctrl.getCompanySettings);
 router.put("/company", ctrl.updateCompanySettings);
 
 export default router;

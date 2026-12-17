@@ -20,7 +20,11 @@ export const normalizePermissions = (views = {}, fallback = {}) =>
           return [fullKey, Boolean(views[fullKey])];
         }
 
-        if (views[resourceKey] !== undefined) {
+        if (["export", "print", "approve"].includes(action) && views[actionKey(resourceKey, "view")] === false) {
+          return [fullKey, false];
+        }
+
+        if (action !== "approve" && views[resourceKey] !== undefined) {
           return [fullKey, Boolean(views[resourceKey])];
         }
 

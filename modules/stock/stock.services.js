@@ -32,17 +32,22 @@ export const moveStock = async (
   },
   session = null
 ) => {
+  qty = Number(qty);
+  rate = Number(rate);
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate < 0) {
+    throw new ApiError(400, "Invalid stock quantity or rate");
+  }
   // ── Determine direction ─────────────────────────────────────
   const inMovements = [
     "purchase_in",
-    "sales_return",
+    "sales_return", "sales_cancel",
     "transfer_in",
     "adjustment_in",
     "opening_stock",
   ];
   const outMovements = [
     "sales_out",
-    "purchase_return",
+    "purchase_return", "purchase_cancel",
     "transfer_out",
     "adjustment_out",
   ];
@@ -85,12 +90,12 @@ export const moveStock = async (
 
   // ── Calculate new qty ───────────────────────────────────────
   const prevQty = stock.qty;
-  const newQty = isIn ? prevQty + qty : prevQty - qty;
+  const newQty = Number((isIn ? prevQty + qty : prevQty - qty).toFixed(3));
   const value = qty * rate;
 
   // ── Weighted average cost — only on IN movements ────────────
   // Formula: (prevQty * prevAvgCost + newQty * newRate) / totalQty
-  if (isIn && rate > 0) {
+  if (isIn) {
     const prevValue = prevQty * stock.avgCost;
     const newValue = qty * rate;
     stock.avgCost = (prevValue + newValue) / newQty;

@@ -1,3 +1,4 @@
+import { postDocument } from "../../utils/posting.js";
 import asyncHandler from "../../utils/asyncHandler.js";
 import ApiResponse from "../../utils/ApiResponse.js";
 import * as svc from "./receiptPayment.service.js";
@@ -10,7 +11,7 @@ const ctx = (req) => ({
 });
 
 export const createReceipt = asyncHandler(async (req, res) => {
-  const data = await svc.createVoucher({
+  const data = await postDocument(req, () => svc.createVoucher({
     ...ctx(req),
     voucherType: "receipt",
     date: req.body.date,
@@ -21,12 +22,12 @@ export const createReceipt = asyncHandler(async (req, res) => {
     totalAmount: req.body.totalAmount,
     allocations: req.body.allocations,
     notes: req.body.notes,
-  });
+  }));
   res.status(201).json(new ApiResponse(201, data, "Receipt created"));
 });
 
 export const createPayment = asyncHandler(async (req, res) => {
-  const data = await svc.createVoucher({
+  const data = await postDocument(req, () => svc.createVoucher({
     ...ctx(req),
     voucherType: "payment",
     date: req.body.date,
@@ -37,7 +38,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     totalAmount: req.body.totalAmount,
     allocations: req.body.allocations,
     notes: req.body.notes,
-  });
+  }));
   res.status(201).json(new ApiResponse(201, data, "Payment created"));
 });
 
@@ -47,7 +48,7 @@ export const listReceipts = asyncHandler(async (req, res) => {
 
   if (invoiceId) {
     const data = await svc.getVouchersByInvoice({
-      companyId: req.companyId,
+      ...ctx(req),
       invoiceId,
       invoiceType: "sales",
       voucherType: "receipt",
@@ -75,7 +76,7 @@ export const listPayments = asyncHandler(async (req, res) => {
 
   if (invoiceId) {
     const data = await svc.getVouchersByInvoice({
-      companyId: req.companyId,
+      ...ctx(req),
       invoiceId,
       invoiceType: "purchase",
       voucherType: "payment",
@@ -98,29 +99,28 @@ export const listPayments = asyncHandler(async (req, res) => {
 });
 
 export const getReceipt = asyncHandler(async (req, res) => {
-  const data = await svc.getOneVoucher(req.companyId, req.params.id);
+  const data = await svc.getOneVoucher(req.companyId, req.params.id, null, { branchId: req.branchId, financialYearId: req.fyId, voucherType: "receipt" });
   res.json(new ApiResponse(200, data));
 });
 
 export const getPayment = asyncHandler(async (req, res) => {
-  const data = await svc.getOneVoucher(req.companyId, req.params.id);
+  const data = await svc.getOneVoucher(req.companyId, req.params.id, null, { branchId: req.branchId, financialYearId: req.fyId, voucherType: "payment" });
   res.json(new ApiResponse(200, data));
 });
 
 export const deleteReceipt = asyncHandler(async (req, res) => {
-  const data = await svc.deleteVoucher(req.companyId, req.params.id, req.user?.id);
+  const data = await postDocument(req, () => svc.deleteVoucher(ctx(req), req.params.id, "receipt"));
   res.json(new ApiResponse(200, data));
 });
 
 export const deletePayment = asyncHandler(async (req, res) => {
-  const data = await svc.deleteVoucher(req.companyId, req.params.id, req.user?.id);
+  const data = await postDocument(req, () => svc.deleteVoucher(ctx(req), req.params.id, "payment"));
   res.json(new ApiResponse(200, data));
 });
 
 export const customerOutstanding = asyncHandler(async (req, res) => {
   const data = await svc.getOutstandingInvoices({
-    companyId: req.companyId,
-    financialYearId: req.fyId,
+    ...ctx(req),
     partyId: req.params.id,
     invoiceType: "sales",
   });
@@ -129,8 +129,7 @@ export const customerOutstanding = asyncHandler(async (req, res) => {
 
 export const vendorOutstanding = asyncHandler(async (req, res) => {
   const data = await svc.getOutstandingInvoices({
-    companyId: req.companyId,
-    financialYearId: req.fyId,
+    ...ctx(req),
     partyId: req.params.id,
     invoiceType: "purchase",
   });

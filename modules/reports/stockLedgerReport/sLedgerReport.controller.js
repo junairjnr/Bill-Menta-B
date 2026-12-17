@@ -27,6 +27,7 @@ export const ledgerReport = asyncHandler(async (req, res) => {
 
   const filter = {
     companyId:       req.companyId,
+    branchId: req.branchId,
     financialYearId: req.fyId,
     itemId,
   };
@@ -69,9 +70,9 @@ export const ledgerReport = asyncHandler(async (req, res) => {
   }));
 
   // Summary
-  const inTypes  = ["purchase_in", "sales_return", "transfer_in",
+  const inTypes  = ["purchase_in", "sales_return", "sales_cancel", "transfer_in",
                     "adjustment_in", "opening_stock"];
-  const outTypes = ["sales_out", "purchase_return", "transfer_out", "adjustment_out"];
+  const outTypes = ["sales_out", "purchase_return", "purchase_cancel", "transfer_out", "adjustment_out"];
 
   const allData = await StockLedger.find(filter).select("movementType qty value").lean();
 

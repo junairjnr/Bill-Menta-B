@@ -22,7 +22,7 @@ export const createWarehouse = async (companyId, branchId, payload) => {
 export const getAll = async (companyId, queryParams = {}) => {
   const { page = 1, limit = 20, search, branchId } = queryParams;
 
-  console.log("Fetching warehouses with params:", { companyId, queryParams, branchId });
+
   const filter = {
     companyId,
     isActive: true,
@@ -46,7 +46,7 @@ export const getAll = async (companyId, queryParams = {}) => {
       .lean(),
     Warehouse.countDocuments(filter),
   ]);
-  console.log("Total warehouses:", total, data);
+
 
   return {
     data,

@@ -9,7 +9,7 @@ const buildScopeFilter = ({ companyId, branchId, financialYearId, dateFrom, date
     companyId,
     branchId,
     financialYearId,
-    status: "posted",
+    status: { $in: ["posted", "reversed"] },
   };
 
   if (dateFrom || dateTo) {
@@ -28,7 +28,7 @@ const buildScopeFilter = ({ companyId, branchId, financialYearId, dateFrom, date
 /** Aggregate journal lines by account */
 const aggregateByAccount = async (filter) => {
   const entries = await JournalEntry.find(filter).lean();
-  const map = {};
+  const map = Object.create(null);
 
   for (const entry of entries) {
     for (const line of entry.lines) {

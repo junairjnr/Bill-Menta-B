@@ -42,7 +42,7 @@ const fetchRows = async (reportType, ctx) => {
         .sort({ name: 1 })
         .lean();
     case "warehouses":
-      return Warehouse.find({ companyId }).sort({ name: 1 }).lean();
+      return Warehouse.find({ companyId, branchId: ctx.branchId }).sort({ name: 1 }).lean();
     case "sales": {
       const result = await salesService.getAllSalesInvoices({
         companyId,

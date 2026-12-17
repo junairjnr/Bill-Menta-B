@@ -8,6 +8,7 @@ export const shopReport = asyncHandler(async (req, res) => {
 
   const data = await getShopReport({
     companyId: req.companyId,
+    branchId: req.branchId,
     financialYearId: req.fyId,
     partyType,
     partyId: partyId || customerId || vendorId,

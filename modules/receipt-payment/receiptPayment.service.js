@@ -36,7 +36,7 @@ const updateInvoicePayment = (invoice, amountAdjusted) => {
   const effectiveTotal = getEffectiveInvoiceTotal(invoice);
   const newBalance = Number((effectiveTotal - newPaid).toFixed(2));
   const newStatus =
-    newBalance <= 0.01 ? "paid" : newPaid > 0 ? "partial" : "pending";
+    newBalance <= 0 ? "paid" : newPaid > 0 ? "partial" : "pending";
 
   invoice.paidAmount = newPaid;
   invoice.balanceAmount = Math.max(0, newBalance);
@@ -48,7 +48,7 @@ const reverseInvoicePayment = (invoice, amountAdjusted) => {
   const effectiveTotal = getEffectiveInvoiceTotal(invoice);
   const newBalance = Number((effectiveTotal - newPaid).toFixed(2));
   const newStatus =
-    newPaid <= 0 ? "pending" : newBalance <= 0.01 ? "paid" : "partial";
+    newPaid <= 0 ? "pending" : newBalance <= 0 ? "paid" : "partial";
 
   invoice.paidAmount = newPaid;
   invoice.balanceAmount = Math.max(0, newBalance);
@@ -80,51 +80,8 @@ const computePaymentStatus = (inv) => {
 };
 
 /** Fix legacy invoices created before paidAmount/balanceAmount/paymentStatus existed. */
-const syncLegacyPaymentFields = async (Model, filter) => {
-  const docs = await Model.find({
-    ...filter,
-    status: "confirmed",
-    isActive: { $ne: false },
-    grandTotal: { $gt: 0 },
-  })
-    .select("_id grandTotal returnedAmount paidAmount balanceAmount paymentStatus")
-    .lean();
-
-  if (!docs.length) return;
-
-  const bulkOps = [];
-  for (const inv of docs) {
-    const paid = inv.paidAmount ?? 0;
-    const balance = computeInvoiceBalance(inv);
-    const paymentStatus = computePaymentStatus(inv);
-
-    const needsUpdate =
-      (inv.balanceAmount ?? 0) !== balance ||
-      (inv.paidAmount ?? 0) !== paid ||
-      !inv.paymentStatus ||
-      (balance > 0 && inv.paymentStatus === "paid" && paid < getEffectiveInvoiceTotal(inv) - 0.009);
-
-    if (needsUpdate) {
-      bulkOps.push({
-        updateOne: {
-          filter: { _id: inv._id },
-          update: {
-            $set: {
-              paidAmount: paid,
-              balanceAmount: balance,
-              paymentStatus,
-            },
-          },
-        },
-      });
-    }
-  }
-
-  if (bulkOps.length) await Model.bulkWrite(bulkOps);
-};
-
 export const getOutstandingInvoices = async ({
-  companyId,
+  companyId, branchId,
   financialYearId,
   partyId,
   invoiceType,
@@ -135,12 +92,11 @@ export const getOutstandingInvoices = async ({
   const partyOid = partyObjectId(partyId);
 
   const baseFilter = {
-    companyId,
+    companyId, branchId,
     financialYearId,
     $or: [{ [partyField]: partyOid }, { [partyField]: partyId }],
   };
 
-  await syncLegacyPaymentFields(Model, baseFilter);
 
   const invoices = await Model.find({
     ...baseFilter,
@@ -188,7 +144,7 @@ export const getOutstandingInvoices = async ({
 
   if (invoiceType === "purchase") {
     const returnFilter = {
-      companyId,
+      companyId, branchId,
       financialYearId,
       status: "confirmed",
       isActive: { $ne: false },
@@ -214,13 +170,13 @@ export const getOutstandingInvoices = async ({
 };
 
 export const getVouchersByInvoice = async ({
-  companyId,
+  companyId, branchId, financialYearId,
   invoiceId,
   invoiceType,
   voucherType,
 }) => {
   const allocations = await Allocation.find({
-    companyId,
+    companyId, financialYearId,
     invoiceId,
     invoiceType,
   })
@@ -232,7 +188,7 @@ export const getVouchersByInvoice = async ({
   const voucherIds = [...new Set(allocations.map((a) => String(a.receiptPaymentId)))];
   const vouchers = await ReceiptPayment.find({
     _id: { $in: voucherIds },
-    companyId,
+    companyId, branchId, financialYearId,
     voucherType,
     isActive: true,
     status: { $ne: "cancelled" },
@@ -309,9 +265,18 @@ export const createVoucher = async ({
       };
     }
 
-    const validAllocations = (allocations || []).filter(
-      (a) => Number(a.amountAdjusted || a.allocated) > 0
-    );
+    if (!Array.isArray(allocations)) throw new ApiError(400, "Invoice allocations are required");
+    const validAllocations = allocations;
+    const seen = new Set();
+    for (const row of allocations) {
+      const amount = Number(row?.amountAdjusted ?? row?.allocated);
+      const id = String(row?.invoiceId).toLowerCase();
+      if (!/^[a-f0-9]{24}$/.test(id) || seen.has(id) || !Number.isFinite(amount) ||
+          amount <= 0 || Number(amount.toFixed(2)) !== amount) {
+        throw new ApiError(400, "Use one positive amount per invoice, to two decimal places");
+      }
+      seen.add(id);
+    }
     const totalAdjusted = validAllocations.reduce(
       (s, a) => s + Number(a.amountAdjusted ?? a.allocated),
       0
@@ -320,7 +285,7 @@ export const createVoucher = async ({
     if (validAllocations.length === 0) {
       throw new ApiError(400, "Allocate amount to at least one invoice");
     }
-    if (Math.abs(totalAdjusted - Number(totalAmount)) > 0.01) {
+    if (Math.round(totalAdjusted * 100) !== Math.round(Number(totalAmount) * 100)) {
       throw new ApiError(
         400,
         `Allocation total (${totalAdjusted}) must equal voucher amount (${totalAmount})`
@@ -331,17 +296,12 @@ export const createVoucher = async ({
     const Model = getInvoiceModel(invoiceType);
     const partyField = invoiceType === "sales" ? "customerId" : "vendorId";
 
-    await syncLegacyPaymentFields(Model, {
-      companyId,
-      financialYearId,
-      $or: [{ [partyField]: partyObjectId(partyId) }, { [partyField]: partyId }],
-    });
 
     for (const alloc of validAllocations) {
       const amount = Number(alloc.amountAdjusted ?? alloc.allocated);
       const invoice = await Model.findOne({
         _id: alloc.invoiceId,
-        companyId,
+        companyId, branchId,
         financialYearId,
         [partyField]: partyId,
         status: "confirmed",
@@ -364,7 +324,7 @@ export const createVoucher = async ({
         invoice.paymentStatus = computePaymentStatus(invoice);
       }
 
-      if (amount > currentBalance + 0.01) {
+      if (amount > currentBalance) {
         throw new ApiError(
           400,
           `Adjusted ${amount} exceeds balance ${currentBalance} for ${invoice.invoiceNo}`
@@ -540,8 +500,8 @@ export const getAllVouchers = async ({
   };
 };
 
-export const getOneVoucher = async (companyId, id, session = null) => {
-  let voucherQuery = ReceiptPayment.findOne({ _id: id, companyId, isActive: true })
+export const getOneVoucher = async (companyId, id, session = null, scope = {}) => {
+  let voucherQuery = ReceiptPayment.findOne({ _id: id, companyId, ...scope, isActive: true })
     .populate("partyId", "name phone gstin address")
     .populate("bankAccountId", "accountName bankName accountNumber ifscCode upiId branch");
   if (session) voucherQuery = voucherQuery.session(session);
@@ -550,7 +510,7 @@ export const getOneVoucher = async (companyId, id, session = null) => {
 
   if (!voucher) throw new ApiError(404, "Voucher not found");
 
-  let allocationQuery = Allocation.find({ receiptPaymentId: id }).sort({ invoiceDate: 1 });
+  let allocationQuery = Allocation.find({ companyId, receiptPaymentId: id }).sort({ invoiceDate: 1 });
   if (session) allocationQuery = allocationQuery.session(session);
 
   const allocations = await allocationQuery.lean();
@@ -609,30 +569,29 @@ export const getOneVoucher = async (companyId, id, session = null) => {
   };
 };
 
-export const deleteVoucher = async (companyId, id, userId) => {
+export const deleteVoucher = async ({ companyId, branchId, financialYearId, userId }, id, voucherType) => {
   return withTransaction(async (session) => {
     const voucher = await ReceiptPayment.findOne({
       _id: id,
-      companyId,
+      companyId, branchId, financialYearId, voucherType,
       isActive: true,
     }).session(session);
 
     if (!voucher) throw new ApiError(404, "Voucher not found");
 
-    const allocations = await Allocation.find({ receiptPaymentId: id }).session(session);
+    const allocations = await Allocation.find({ companyId, receiptPaymentId: id }).session(session);
     const Model = (invoiceType) => getInvoiceModel(invoiceType);
 
     for (const alloc of allocations) {
       const invoice = await Model(alloc.invoiceType)
-        .findOne({ _id: alloc.invoiceId, companyId })
+        .findOne({ _id: alloc.invoiceId, companyId, branchId, financialYearId })
         .session(session);
-      if (invoice) {
-        reverseInvoicePayment(invoice, alloc.amountAdjusted);
-        await invoice.save({ session });
-      }
+      if (!invoice) throw new ApiError(409, "Allocated invoice is unavailable");
+      reverseInvoicePayment(invoice, alloc.amountAdjusted);
+      await invoice.save({ session });
     }
 
-    await Allocation.deleteMany({ receiptPaymentId: id }, sessionOpts(session));
+    // Retain allocations for audit. Active lists exclude cancelled vouchers.
 
     await reverseDocumentJournal(
       {
@@ -641,7 +600,7 @@ export const deleteVoucher = async (companyId, id, userId) => {
         financialYearId: voucher.financialYearId,
         referenceType: "ReceiptPayment",
         referenceId: voucher._id,
-        entryDate: new Date(),
+        entryDate: voucher.date,
         userId,
       },
       session

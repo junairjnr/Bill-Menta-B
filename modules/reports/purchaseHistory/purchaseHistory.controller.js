@@ -4,32 +4,14 @@ import ApiResponse from "../../../utils/ApiResponse.js";
 import asyncHandler from "../../../utils/asyncHandler.js";
 import purchaseInvoiceModel from "../../purchase/purchaseInvoice/purchaseInvoice.model.js";
 
-const DEFAULT_GST_PERCENT = 18;
-
-const lineTax = (itemRow) => {
-  const taxableValue = Number(
-    itemRow?.taxableValue ??
-      Number(itemRow?.qty || 0) * Number(itemRow?.rate || 0)
-  );
-  const taxPercent = Number(itemRow?.taxPercent) || DEFAULT_GST_PERCENT;
-
-  const sgst =
-    itemRow?.sgst > 0
-      ? Number(itemRow.sgst)
-      : Number(((taxableValue * taxPercent) / 200).toFixed(2));
-  const cgst =
-    itemRow?.cgst > 0
-      ? Number(itemRow.cgst)
-      : Number(((taxableValue * taxPercent) / 200).toFixed(2));
-
-  return { sgst, cgst };
-};
+import { lineTax } from "../recordedTax.js";
 
 export const purchaseHistory = asyncHandler(async (req, res) => {
   const { itemId, vendorId, dateFrom, dateTo, page = 1, limit = 20 } = req.query;
 
   const filter = {
     companyId: req.companyId,
+    branchId: req.branchId,
     financialYearId: req.fyId,
     isActive: true,
   };
@@ -60,7 +42,7 @@ export const purchaseHistory = asyncHandler(async (req, res) => {
     .lean();
 
   const mapRow = (inv, itemRow) => {
-    const { sgst, cgst } = lineTax(itemRow);
+    const { sgst, cgst, igst } = lineTax(itemRow);
     const taxableValue = Number(
       itemRow?.taxableValue ??
         Number(itemRow?.qty || 0) * Number(itemRow?.rate || 0)
@@ -68,7 +50,7 @@ export const purchaseHistory = asyncHandler(async (req, res) => {
     const total =
       itemRow?.total > 0
         ? itemRow.total
-        : Number((taxableValue + sgst + cgst).toFixed(2));
+        : Number((taxableValue + sgst + cgst + igst).toFixed(2));
 
     return {
       _id: inv._id,
@@ -85,9 +67,9 @@ export const purchaseHistory = asyncHandler(async (req, res) => {
       rate: itemRow?.rate || 0,
       taxableValue,
       sgst,
-      cgst,
+      cgst, igst,
       total,
-      taxPercent: Number(itemRow?.taxPercent) || DEFAULT_GST_PERCENT,
+      taxPercent: Number(itemRow?.taxPercent) || 0,
     };
   };
 
@@ -114,6 +96,7 @@ export const purchaseHistory = asyncHandler(async (req, res) => {
     ),
     totalSGST: Number(allRows.reduce((s, r) => s + r.sgst, 0).toFixed(2)),
     totalCGST: Number(allRows.reduce((s, r) => s + r.cgst, 0).toFixed(2)),
+    totalIGST: Number(allRows.reduce((s, r) => s + r.igst, 0).toFixed(2)),
     avgRate: allRows.length
       ? Number(
           (allRows.reduce((s, r) => s + r.rate, 0) / allRows.length).toFixed(2)

@@ -3,6 +3,7 @@ import Company from "../company/company.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { getCustomRolePermissions } from "./customRole.service.js";
 import {
+  actionKey,
   ALL_PERMISSION_KEYS,
   DEFAULT_ROLE_PERMISSIONS,
   MANAGED_ROLES,
@@ -70,7 +71,7 @@ export const getEffectivePermissions = async (companyId, role) => {
   }
 
   return {
-    ...normalizePermissions({}, DEFAULT_ROLE_PERMISSIONS.viewer),
+    ...normalizePermissions({}),
     role,
     isSuperAdmin: false,
   };

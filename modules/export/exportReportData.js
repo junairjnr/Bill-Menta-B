@@ -10,7 +10,7 @@ import SalesReturn from "../sales/salesReturn/salesReturn.model.js";
 import PurchaseReturn from "../purchase/purchaseReturn/purchaseReturn.model.js";
 import Expense from "../expense/expense.model.js";
 
-const DEFAULT_GST_PERCENT = 18;
+const DEFAULT_GST_PERCENT = 0;
 const EXPORT_LIMIT = 10000;
 
 const buildDateFilter = (query, field = "invoiceDate") => {
@@ -65,7 +65,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
         .lean();
     }
     case "stock-report": {
-      const filter = { companyId, financialYearId };
+      const filter = { companyId, branchId, financialYearId };
       if (query.warehouseId) filter.warehouseId = query.warehouseId;
       if (query.itemId) filter.itemId = query.itemId;
       if (query.includeZero !== "true") filter.qty = { $gt: 0 };
@@ -91,7 +91,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
     }
     case "ledger-report": {
       if (!query.itemId) return [];
-      const filter = { companyId, financialYearId, itemId: query.itemId };
+      const filter = { companyId, branchId, financialYearId, itemId: query.itemId };
       if (query.warehouseId) filter.warehouseId = query.warehouseId;
       if (query.movementType) filter.movementType = query.movementType;
       Object.assign(filter, buildDateFilter(query, "createdAt"));
@@ -105,6 +105,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
     case "shop-report": {
       const data = await getShopReport({
         companyId,
+        branchId,
         financialYearId,
         partyType: query.partyType,
         partyId: query.partyId || query.customerId || query.vendorId,
@@ -116,7 +117,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
       return data.rows || [];
     }
     case "sales-history": {
-      const filter = { companyId, financialYearId, isActive: true, ...buildDateFilter(query) };
+      const filter = { companyId, branchId, financialYearId, isActive: true, ...buildDateFilter(query) };
       if (query.itemId) filter["items.itemId"] = query.itemId;
       if (query.customerId) filter.customerId = query.customerId;
       if (query.salesType) filter.salesType = query.salesType;
@@ -131,7 +132,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
       return rows;
     }
     case "purchase-history": {
-      const filter = { companyId, financialYearId, isActive: true, ...buildDateFilter(query, "purchaseDate") };
+      const filter = { companyId, branchId, financialYearId, isActive: true, ...buildDateFilter(query, "purchaseDate") };
       if (query.itemId) filter["items.itemId"] = query.itemId;
       if (query.vendorId) filter.vendorId = query.vendorId;
       const invoices = await purchaseInvoiceModel.find(filter).sort({ purchaseDate: -1, createdAt: -1 }).populate("vendorId", "name").populate("items.itemId", "name hsnCode").select("invoiceNo purchaseDate vendorSnapshot items grandTotal status").limit(EXPORT_LIMIT).lean();
@@ -145,7 +146,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
       return rows;
     }
     case "sales-return-history": {
-      const filter = { companyId, financialYearId, isActive: true, ...buildDateFilter(query, "returnDate") };
+      const filter = { companyId, branchId, financialYearId, isActive: true, ...buildDateFilter(query, "returnDate") };
       if (query.itemId) filter["items.itemId"] = query.itemId;
       if (query.customerId) filter.customerId = query.customerId;
       const returns = await SalesReturn.find(filter).populate("customerId", "name").select("returnNo returnDate customerSnapshot items grandTotal status").limit(EXPORT_LIMIT).lean();
@@ -159,7 +160,7 @@ export const fetchOperationalReportRows = async (reportType, ctx) => {
       return rows;
     }
     case "purchase-return-history": {
-      const filter = { companyId, financialYearId, isActive: true, ...buildDateFilter(query, "returnDate") };
+      const filter = { companyId, branchId, financialYearId, isActive: true, ...buildDateFilter(query, "returnDate") };
       if (query.itemId) filter["items.itemId"] = query.itemId;
       if (query.vendorId) filter.vendorId = query.vendorId;
       const returns = await PurchaseReturn.find(filter).populate("vendorId", "name").select("returnNo returnDate vendorSnapshot items grandTotal status").limit(EXPORT_LIMIT).lean();

@@ -16,6 +16,7 @@ const purchaseReturnItemSchema = new mongoose.Schema(
     qty: { type: Number, required: true, min: 0 },
     taxableValue: { type: Number, required: true, min: 0 },
     taxPercent: { type: Number, default: 0 },
+    igst: { type: Number, default: 0 },
     sgst: { type: Number, default: 0 },
     cgst: { type: Number, default: 0 },
     total: { type: Number, required: true },
@@ -80,6 +81,9 @@ const purchaseReturnSchema = new mongoose.Schema(
     items: [purchaseReturnItemSchema],
 
     netAmount: { type: Number, default: 0 },
+    totalIGST: { type: Number, default: 0 },
+    cashDiscountAmt: { type: Number, default: 0 },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     totalSGST: { type: Number, default: 0 },
     totalCGST: { type: Number, default: 0 },
     totalTax: { type: Number, default: 0 },

@@ -1,3 +1,4 @@
+import { permit } from "../../../middlewares/access.js";
 import express from "express";
 import ctrl from "./salesReturn.controller.js";
 import protect from "../../../middlewares/authHandler.js";
@@ -5,7 +6,8 @@ import fyScope, { blockIfClosed } from "../../../middlewares/fyScope.js";
 
 const router = express.Router();
 
-router.use(protect);
+
+router.use(protect, permit("sales.return"));
 router.use(fyScope);
 
 router.get("/", ctrl.getAll);

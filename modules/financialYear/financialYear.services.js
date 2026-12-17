@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+import { withTransaction } from "../../utils/withTransaction.js";
 import FinancialYear from "./financialYear.model.js";
 import ApiError from "../../utils/ApiError.js";
 
@@ -18,7 +20,8 @@ export const getCurrentFYStartYear = () => {
 };
 
 // ── Create FY ─────────────────────────────────────────────────
-export const createFinancialYear = async (companyId, startYear) => {
+export const createFinancialYear = async (companyId, startYear) => withTransaction(async () => {
+  if (!Number.isInteger(startYear) || startYear < 1000 || startYear > 9998) throw new ApiError(400, "Invalid year");
   const label = generateLabel(startYear);
   const startDate = new Date(`${startYear}-04-01`);
   const endDate = new Date(`${startYear + 1}-03-31`);
@@ -38,7 +41,7 @@ export const createFinancialYear = async (companyId, startYear) => {
     isActive: true,
     isClosed: false,
   });
-};
+});
 
 // ── Get all FYs for company ───────────────────────────────────
 export const getAllFY = async (companyId) => {
@@ -54,21 +57,22 @@ export const getActiveFY = async (companyId) => {
 };
 
 // ── Switch active FY ──────────────────────────────────────────
-export const switchFY = async (companyId, fyId) => {
+export const switchFY = async (companyId, fyId) => withTransaction(async () => {
   const fy = await FinancialYear.findOne({ _id: fyId, companyId });
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (fy.isClosed)
     throw new ApiError(400, "Cannot switch to a closed financial year");
 
+  if (fy.isActive) return fy;
   // Deactivate all → activate selected
   await FinancialYear.updateMany({ companyId }, { isActive: false });
   fy.isActive = true;
   await fy.save();
   return fy;
-};
+});
 
 // ── Close FY — permanent lock ─────────────────────────────────
-export const closeFY = async (companyId, fyId) => {
+export const closeFY = async (companyId, fyId) => withTransaction(async () => {
   const fy = await FinancialYear.findOne({ _id: fyId, companyId });
   if (!fy) throw new ApiError(404, "Financial year not found");
   if (fy.isClosed) throw new ApiError(400, "Already closed");
@@ -78,7 +82,7 @@ export const closeFY = async (companyId, fyId) => {
   await fy.save();
 
   // Auto-activate latest open FY if exists
-  const latest = await FinancialYear.findOne({
+  const latest = !await FinancialYear.exists({ companyId, isActive: true }) && await FinancialYear.findOne({
     companyId,
     isClosed: false,
   }).sort({ startDate: -1 });
@@ -88,12 +92,18 @@ export const closeFY = async (companyId, fyId) => {
   }
 
   return fy;
-};
+});
 
-//Delete FY
-export const deleteFY = async (companyId, fyId) => {
-  const fy = await FinancialYear.findOneAndDelete({ _id: fyId, companyId });
+// Only unused, inactive and unlocked years may be removed.
+export const deleteFY = async (companyId, fyId) => withTransaction(async () => {
+  const fy = await FinancialYear.findOne({ _id: fyId, companyId });
   if (!fy) throw new ApiError(404, "Financial year not found");
-
+  if (fy.isClosed || fy.isActive) throw new ApiError(409, "Cannot remove active or locked years");
+  for (const model of Object.values(mongoose.models)) {
+    if (model.schema.path("financialYearId") && await model.exists({ companyId, financialYearId: fyId })) {
+      throw new ApiError(409, "Cannot remove a year with business records");
+    }
+  }
+  await fy.deleteOne();
   return fy;
-};
+});

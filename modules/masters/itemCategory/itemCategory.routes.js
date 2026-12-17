@@ -1,3 +1,4 @@
+import { permit } from "../../../middlewares/access.js";
 
 
 import express from "express";
@@ -14,9 +15,10 @@ const ctrl = crudFactory(itemCategoryModel, {
   hasTextIndex: true,
 });
 
-router.use(protect);
 
 
+
+router.use(protect, permit("master.category"));
 router.get("/", ctrl.getAll);
 router.get("/:id", ctrl.getOne);
 router.post("/add", ctrl.create);
